@@ -10,7 +10,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RemotePresencePanel, useRemotePresence } from "../../src/compose/remote-presence.tsx";
+import { useRemotePresence } from "../../src/compose/remote-presence.tsx";
+import { RemotePresencePanel } from "../../src/compose/remote-presence-panel.tsx";
 import { notifyPasskeysChanged } from "../../src/lib/passkey-state.ts";
 import type { ShellPlatform } from "../../src/shell/platform.ts";
 

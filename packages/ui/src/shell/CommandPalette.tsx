@@ -15,7 +15,7 @@ import { usePoints } from "../points/PointsContext.tsx";
 import { LIBRARY_SECTIONS } from "../screens/library/library-items.ts";
 import { recentHits } from "../screens/search/recent-hits.ts";
 import { SearchSurface, useMinWidth, useSearchSurface } from "../screens/search/SearchSurface.tsx";
-import { SETTINGS_SECTIONS } from "../screens/settings/SettingsScreen.tsx";
+import { SETTINGS_SECTIONS } from "../screens/settings/settings-pages.ts";
 import { usePersona } from "../slots.tsx";
 import { useSpacePaletteActions } from "../spaces/use-space-palette.ts";
 

@@ -27,7 +27,7 @@ import { displaySummary } from "../lib/cards.ts";
 import { formatRelative } from "../lib/format.ts";
 import { useNow } from "../lib/use-now.ts";
 import { routeLink } from "../overview/overviewLinks.ts";
-import { grantSubject } from "../screens/settings/PermissionsSection.tsx";
+import { grantSubject } from "../screens/settings/grant-subject.ts";
 import { usePersona, useSlots } from "../slots.tsx";
 import { isCompactRoutine, routineDeferred, splitApprovals, writePath } from "./deferred-digest.ts";
 import { Row } from "./MissionControl.tsx";
