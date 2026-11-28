@@ -78,6 +78,22 @@ export type StatusAction =
   | { type: "error"; code: string; serverProtocolVersion?: number }
   | { type: "closed" };
 
+/**
+ * True when two statuses carry the same fields. The health check runs every few seconds, so
+ * callers use this to skip work (and window broadcasts) when nothing changed.
+ */
+export function sameStatus(a: GatewayStatus, b: GatewayStatus): boolean {
+  const keys = new Set<string>([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    const x: unknown = a[key as keyof GatewayStatus];
+    const y: unknown = b[key as keyof GatewayStatus];
+    if (Array.isArray(x) || Array.isArray(y)) {
+      if (JSON.stringify(x) !== JSON.stringify(y)) return false;
+    } else if (x !== y) return false;
+  }
+  return true;
+}
+
 export function reduceStatus(state: GatewayStatus, action: StatusAction): GatewayStatus {
   switch (action.type) {
     case "health":

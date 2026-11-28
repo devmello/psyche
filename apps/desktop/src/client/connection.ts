@@ -22,6 +22,7 @@ import {
   isFatalStatus,
   reduceStatus,
   type StatusAction,
+  sameStatus,
 } from "./status.ts";
 
 /**
@@ -80,7 +81,10 @@ export interface GatewayConnectionOptions {
   onResync?: () => void;
   createWebSocket?: (url: string) => WebSocketLike;
   fetch?: typeof fetch;
+  /** Health poll period while the Gateway is unpaired or unhealthy (default 10 s). */
   healthIntervalMs?: number;
+  /** Health poll period once paired and healthy (default 60 s; never below `healthIntervalMs`). */
+  healthIdleMs?: number;
   requestTimeoutMs?: number;
   /**
    * While pairing is pending, re-handshake this often so an approval made elsewhere (the CLI,
@@ -97,6 +101,22 @@ interface Pending {
 }
 
 const OPEN = 1;
+
+/**
+ * How long to wait before the next health check. The poll stays at the fast rate until the socket
+ * is paired and the Gateway reports healthy; then the socket's close event is the outage signal,
+ * so the poll stretches out.
+ */
+export function healthPollDelay(input: {
+  fastMs: number;
+  idleMs: number;
+  paired: boolean;
+  health: GatewayStatus["health"];
+}): number {
+  return input.paired && input.health === "ok"
+    ? Math.max(input.fastMs, input.idleMs)
+    : input.fastMs;
+}
 
 function toError(payload: ErrorPayload): PsycheError {
   return new PsycheError(payload.code, payload.message, {
@@ -115,7 +135,7 @@ export class GatewayConnection {
   private paired = false;
   private stopped = true;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  private healthTimer: ReturnType<typeof setInterval> | undefined;
+  private healthTimer: ReturnType<typeof setTimeout> | undefined;
   private recheckTimer: ReturnType<typeof setTimeout> | undefined;
   /** A pending re-handshake: the banner keeps its pairing code until the outcome is known. */
   private quiet = false;
@@ -143,10 +163,7 @@ export class GatewayConnection {
     this.stopped = false;
     if (this.opts.healthUrl) {
       void this.checkHealth();
-      this.healthTimer = setInterval(
-        () => void this.checkHealth(),
-        this.opts.healthIntervalMs ?? 10_000,
-      );
+      this.armHealth();
     }
     void this.connect();
   }
@@ -154,7 +171,7 @@ export class GatewayConnection {
   stop(): void {
     this.stopped = true;
     this.connectSeq++;
-    clearInterval(this.healthTimer);
+    clearTimeout(this.healthTimer);
     clearTimeout(this.reconnectTimer);
     clearTimeout(this.recheckTimer);
     this.quiet = false;
@@ -199,8 +216,30 @@ export class GatewayConnection {
       (action.type === "connecting" || action.type === "challenge" || action.type === "verifying")
     )
       return;
-    this.status = reduceStatus(this.status, action);
-    this.opts.onStatus(this.status);
+    const next = reduceStatus(this.status, action);
+    // The health check repeats with no change most of the time: say nothing (and wake no window)
+    // unless a field actually moved.
+    if (sameStatus(next, this.status)) return;
+    this.status = next;
+    this.opts.onStatus(next);
+  }
+
+  /** Schedules the next health check. Re-armed on every tick and when the socket closes. */
+  private armHealth(delay?: number): void {
+    clearTimeout(this.healthTimer);
+    if (this.stopped || !this.opts.healthUrl) return;
+    const wait =
+      delay ??
+      healthPollDelay({
+        fastMs: this.opts.healthIntervalMs ?? 10_000,
+        idleMs: this.opts.healthIdleMs ?? 60_000,
+        paired: this.paired,
+        health: this.status.health,
+      });
+    this.healthTimer = setTimeout(() => {
+      void this.checkHealth();
+      this.armHealth();
+    }, wait);
   }
 
   private async checkHealth(): Promise<void> {
@@ -315,6 +354,8 @@ export class GatewayConnection {
       clearTimeout(this.recheckTimer);
       this.failPending("closed");
       this.dispatch({ type: "closed" });
+      // The outage is known from the socket: poll at the fast rate until it is back.
+      this.armHealth();
       this.scheduleReconnect();
     });
   }

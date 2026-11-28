@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import Bonjour from "bonjour-service";
 import { cleanGatewayName, normalizeGatewayOrigin } from "./gateways.ts";
 
 /**
@@ -66,8 +65,11 @@ export function toDiscovered(svc: FoundService): DiscoveredGateway | null {
 /** Collects what `browse` reports for `timeoutMs`, validated and de-duplicated by origin. */
 export type Browse = (onFound: (svc: FoundService) => void, timeoutMs: number) => Promise<void>;
 
-export const bonjourBrowse: Browse = (onFound, timeoutMs) =>
-  new Promise((resolve) => {
+export const bonjourBrowse: Browse = async (onFound, timeoutMs) => {
+  // Loaded on the first "Look on this network": the library and its DNS code are not parsed at
+  // startup, which is most of the time a local-only Gateway never needs them.
+  const { default: Bonjour } = await import("bonjour-service");
+  await new Promise<void>((resolve) => {
     const bonjour = new Bonjour();
     const browser = bonjour.find({ type: "psyche", protocol: "tcp" }, (svc) =>
       onFound({ name: svc.name, host: svc.host, port: svc.port, txt: svc.txt }),
@@ -82,6 +84,7 @@ export const bonjourBrowse: Browse = (onFound, timeoutMs) =>
       resolve();
     }, timeoutMs);
   });
+};
 
 /**
  * Browses on request (the owner clicks "Look on this network"), never in the background: it asks
