@@ -73,10 +73,52 @@ export interface CodeToken {
   fontStyle?: number;
 }
 
+/** Grammar loaders, one chunk each: only the languages the viewers map files to ship. */
+type LangLoader = () => Promise<{ default: unknown }>;
+
+export const CODE_LANGS: Record<string, LangLoader> = {
+  typescript: () => import("shiki/dist/langs/typescript.mjs"),
+  tsx: () => import("shiki/dist/langs/tsx.mjs"),
+  javascript: () => import("shiki/dist/langs/javascript.mjs"),
+  jsx: () => import("shiki/dist/langs/jsx.mjs"),
+  python: () => import("shiki/dist/langs/python.mjs"),
+  ruby: () => import("shiki/dist/langs/ruby.mjs"),
+  go: () => import("shiki/dist/langs/go.mjs"),
+  rust: () => import("shiki/dist/langs/rust.mjs"),
+  java: () => import("shiki/dist/langs/java.mjs"),
+  kotlin: () => import("shiki/dist/langs/kotlin.mjs"),
+  swift: () => import("shiki/dist/langs/swift.mjs"),
+  c: () => import("shiki/dist/langs/c.mjs"),
+  cpp: () => import("shiki/dist/langs/cpp.mjs"),
+  csharp: () => import("shiki/dist/langs/csharp.mjs"),
+  php: () => import("shiki/dist/langs/php.mjs"),
+  shellscript: () => import("shiki/dist/langs/shellscript.mjs"),
+  fish: () => import("shiki/dist/langs/fish.mjs"),
+  sql: () => import("shiki/dist/langs/sql.mjs"),
+  css: () => import("shiki/dist/langs/css.mjs"),
+  scss: () => import("shiki/dist/langs/scss.mjs"),
+  html: () => import("shiki/dist/langs/html.mjs"),
+  xml: () => import("shiki/dist/langs/xml.mjs"),
+  yaml: () => import("shiki/dist/langs/yaml.mjs"),
+  toml: () => import("shiki/dist/langs/toml.mjs"),
+  ini: () => import("shiki/dist/langs/ini.mjs"),
+  lua: () => import("shiki/dist/langs/lua.mjs"),
+  r: () => import("shiki/dist/langs/r.mjs"),
+  dockerfile: () => import("shiki/dist/langs/dockerfile.mjs"),
+  makefile: () => import("shiki/dist/langs/makefile.mjs"),
+  diff: () => import("shiki/dist/langs/diff.mjs"),
+  graphql: () => import("shiki/dist/langs/graphql.mjs"),
+  vue: () => import("shiki/dist/langs/vue.mjs"),
+  svelte: () => import("shiki/dist/langs/svelte.mjs"),
+  json: () => import("shiki/dist/langs/json.mjs"),
+  markdown: () => import("shiki/dist/langs/markdown.mjs"),
+  mdx: () => import("shiki/dist/langs/mdx.mjs"),
+};
+
 export const CODE_THEMES = { light: "github-light", dark: "github-dark" } as const;
 
 type Highlighter = {
-  loadLanguage(lang: string): Promise<void>;
+  loadLanguage(lang: unknown): Promise<void>;
   getLoadedLanguages(): string[];
   codeToTokensBase(
     code: string,
@@ -88,12 +130,15 @@ let highlighter: Promise<Highlighter> | undefined;
 
 async function getHighlighter(): Promise<Highlighter> {
   highlighter ??= (async () => {
-    const [{ createHighlighter }, { createJavaScriptRegexEngine }] = await Promise.all([
-      import("shiki/bundle/web"),
-      import("shiki/engine/javascript"),
-    ]);
-    return (await createHighlighter({
-      themes: [CODE_THEMES.light, CODE_THEMES.dark],
+    const [{ createHighlighterCore }, { createJavaScriptRegexEngine }, light, dark] =
+      await Promise.all([
+        import("shiki/core"),
+        import("shiki/engine/javascript"),
+        import("shiki/dist/themes/github-light.mjs"),
+        import("shiki/dist/themes/github-dark.mjs"),
+      ]);
+    return (await createHighlighterCore({
+      themes: [light.default, dark.default],
       langs: [],
       engine: createJavaScriptRegexEngine({ forgiving: true }),
     })) as unknown as Highlighter;
@@ -111,9 +156,11 @@ export async function highlightTokens(
   theme: "light" | "dark" = "light",
 ): Promise<CodeToken[]> {
   if (lang === "text" || code.length > MAX_HIGHLIGHT_CHARS) return [];
+  const load = CODE_LANGS[lang];
+  if (load === undefined) return [];
   const hl = await getHighlighter();
   try {
-    if (!hl.getLoadedLanguages().includes(lang)) await hl.loadLanguage(lang);
+    if (!hl.getLoadedLanguages().includes(lang)) await hl.loadLanguage((await load()).default);
   } catch {
     return [];
   }

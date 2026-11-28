@@ -4,7 +4,7 @@ import { StatusGlyph } from "../../components/status.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { t } from "../../i18n/core.ts";
 import { formatTime } from "../../lib/format.ts";
-import { tokens as formatTokens, usd } from "../../screens/settings/UsageSection.tsx";
+import { tokens as formatTokens, usd } from "../../screens/settings/usage-format.ts";
 import { runGlyph, runTitle, stateLabel } from "./RunHeader.tsx";
 
 /**

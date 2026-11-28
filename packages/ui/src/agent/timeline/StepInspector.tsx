@@ -11,7 +11,7 @@ import { t } from "../../i18n/core.ts";
 import { describeStepError } from "../../i18n/errors.ts";
 import type { MessageId } from "../../i18n/index.ts";
 import { formatTime } from "../../lib/format.ts";
-import { tokens as formatTokens, usd } from "../../screens/settings/UsageSection.tsx";
+import { tokens as formatTokens, usd } from "../../screens/settings/usage-format.ts";
 import { type FrameImage, FrameViewer } from "./FrameViewer.tsx";
 import { ms, type TraceRow } from "./model.ts";
 

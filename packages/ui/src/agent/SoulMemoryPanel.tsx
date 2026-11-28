@@ -34,7 +34,7 @@ import { activeI18n, t } from "../i18n/core.ts";
 import { describeError } from "../i18n/errors.ts";
 import { cn } from "../lib/utils.ts";
 import { ClaimExplain } from "../memory/ClaimExplain.tsx";
-import { downloadExport, type ExportFile } from "../screens/settings/DataControlsSection.tsx";
+import { downloadExport, type ExportFile } from "../screens/settings/export-download.ts";
 import { usePersona, useSlots } from "../slots.tsx";
 import { lessonsAt, useLessons } from "../teaching/hooks.ts";
 import { LessonMark, lessonMarkLabel } from "../teaching/LessonMark.tsx";

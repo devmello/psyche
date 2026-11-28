@@ -38,6 +38,9 @@ overrides:
   # dbus-next (polkit presence, Linux) lists usocket only for D-Bus fd passing, which we never use; its
   # native build and request/node-gyp tree stay out.
   "dbus-next>usocket": "-"
+  # One CodeMirror view: @codemirror/merge was locked to the .14 patch beside the viewers' .15, so the
+  # renderer carried two copies (about 318 KB) and CodeMirror's `instanceof` checks could split.
+  "@codemirror/view": "6.43.15"
 # Owner decision 2026-10-20 (issue #299, DEP-11): a new dependency version must be at least 24 h
 # old before pnpm will pick it, which blunts compromised-publish attacks. Fresh pins made by a
 # session arrive a day late; the Dependabot PRs are unaffected by then.

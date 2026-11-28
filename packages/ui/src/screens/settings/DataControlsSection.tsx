@@ -1,4 +1,4 @@
-import type { MemoryStoreStatus, MethodResult, ThreadListEntry } from "@psyche/protocol";
+import type { MemoryStoreStatus, ThreadListEntry } from "@psyche/protocol";
 import { MEMORY_REVIEW_ROUTE } from "@psyche/protocol";
 import { Download, Trash2 } from "lucide-react";
 import { type ReactElement, type ReactNode, useCallback, useEffect, useId, useState } from "react";
@@ -11,6 +11,7 @@ import { t } from "../../i18n/core.ts";
 import { useMemoryReview } from "../../memory/hooks.ts";
 import { usePersona, useSlots } from "../../slots.tsx";
 import { useEverythingSetup } from "./EverythingMemorySection.tsx";
+import { downloadExport, type ExportFile } from "./export-download.ts";
 import { GitBackupGroup } from "./GitBackupGroup.tsx";
 import { MapGroup } from "./MapSettings.tsx";
 import { GRAPH_SETTING, readGraphSettings } from "./PeopleGraphSettings.tsx";
@@ -41,7 +42,8 @@ import { WidgetGroup } from "./WidgetSettings.tsx";
 /** The word typed to confirm a memory reset (compared as typed, so it stays one fixed word). */
 export const RESET_WORD = "reset";
 
-export type ExportFile = MethodResult<"memory.export">;
+export type { ExportFile };
+export { downloadExport };
 
 interface PanelBase extends SettingsFormProps, LoadProps {
   persona: string;
@@ -421,20 +423,6 @@ export function DataControlsPanel({
       </LoadGate>
     </SectionFrame>
   );
-}
-
-/** Saves the export zip as a download, when the shell has no save of its own. */
-export function downloadExport(file: ExportFile): void {
-  if (typeof URL.createObjectURL !== "function" || typeof document === "undefined") return;
-  const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: file.mime }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = file.filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export interface DataControlsSectionProps {

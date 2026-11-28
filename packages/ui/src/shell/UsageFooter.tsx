@@ -5,7 +5,7 @@ import { useGatewayQuery, useStoreState } from "../data/index.ts";
 import { activeI18n, t } from "../i18n/core.ts";
 import { formatTime } from "../lib/format.ts";
 import { cn } from "../lib/utils.ts";
-import { tokens as formatTokens, usd } from "../screens/settings/UsageSection.tsx";
+import { tokens as formatTokens, usd } from "../screens/settings/usage-format.ts";
 
 /**
  * Usage under the persona's name (#599): a quiet second line and a small graphic, from the
