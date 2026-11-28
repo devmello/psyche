@@ -609,7 +609,7 @@ ${COMPILE_CACHE}
 unset NODE_OPTIONS NODE_PATH NODE_REPL_EXTERNAL_MODULE
 PSYCHE_BUILD_INFO="$here/build-info.json"
 export PSYCHE_BUILD_INFO
-exec "$here/runtime/node" --max-semi-space-size=4 --disable-warning=ExperimentalWarning --disable-warning=DEP0040 --require "$here/psyched-harden.cjs" "$here/app/apps/gateway/dist/main.mjs" "$@"
+exec "$here/runtime/node" --max-semi-space-size=4 --optimize-for-size --disable-warning=ExperimentalWarning --disable-warning=DEP0040 --require "$here/psyched-harden.cjs" "$here/app/apps/gateway/dist/main.mjs" "$@"
 `;
 
 /**
@@ -843,6 +843,7 @@ async function main(argv) {
         program: node,
         args: [
           "--max-semi-space-size=4",
+          "--optimize-for-size",
           "--disable-warning=ExperimentalWarning",
           "--disable-warning=DEP0040",
           `${dir}\\app\\apps\\gateway\\dist\\main.mjs`,

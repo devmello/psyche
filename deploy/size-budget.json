@@ -4,7 +4,7 @@
   "psychedLinuxMB": 250,
   "appMB": 530,
   "dmgMB": 150,
-  "gatewayIdleFootprintMB": 105,
+  "gatewayIdleFootprintMB": 97,
   "gatewayIdleHeapMB": 30,
   "gatewayBundleMB": 9
 }
