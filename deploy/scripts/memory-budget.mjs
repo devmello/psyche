@@ -83,6 +83,7 @@ async function measureIdle(bundle, settleS) {
     join(bundle, "runtime/node"),
     [
       "--max-semi-space-size=4",
+      "--optimize-for-size",
       "--disable-warning=ExperimentalWarning",
       "--disable-warning=DEP0040",
       "--expose-gc",

@@ -172,6 +172,7 @@ describe("service commands on win32 (Task Scheduler)", () => {
     const dir = join(program, "..");
     // The bundle's own node.exe runs the Gateway directly: no cmd.exe in between.
     expect(xml).toContain(`-- "${join(dir, "runtime", "node.exe")}" --max-semi-space-size=4`);
+    expect(xml).toContain("--optimize-for-size");
     expect(xml).toContain(`"${join(dir, "app", "apps", "gateway", "dist", "main.mjs")}"`);
     expect(readFileSync(join(deps.home, "run", SERVICE_HOST_FILE), "utf8")).toBe(
       SERVICE_HOST_SCRIPT,

@@ -22,6 +22,11 @@ afterEach(() => {
 });
 
 describe("psyched launcher", () => {
+  it("runs psyched with --optimize-for-size, and not the flags that cost latency", () => {
+    expect(PSYCHED_LAUNCHER).toContain("--max-semi-space-size=4 --optimize-for-size");
+    expect(PSYCHED_LAUNCHER).not.toMatch(/--lite-mode|--jitless/);
+  });
+
   it("unsets NODE_OPTIONS, NODE_PATH and NODE_REPL_EXTERNAL_MODULE and preloads the hardening file", () => {
     const launcher = String(PSYCHED_LAUNCHER);
     expect(launcher).toMatch(/^unset NODE_OPTIONS NODE_PATH NODE_REPL_EXTERNAL_MODULE$/m);

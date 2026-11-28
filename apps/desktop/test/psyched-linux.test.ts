@@ -33,6 +33,7 @@ describe("Linux launchers", () => {
       expect(l.indexOf("unset NODE_OPTIONS")).toBeLessThan(l.indexOf("exec "));
     }
     expect(PSYCHED_LAUNCHER_LINUX).toContain("--max-semi-space-size=4");
+    expect(PSYCHED_LAUNCHER_LINUX).toContain("--optimize-for-size");
   });
 
   it("leave the macOS launchers as they were", () => {
