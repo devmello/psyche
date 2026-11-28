@@ -1,4 +1,4 @@
-import type { MemoryStoreStatus, MethodResult, ThreadListEntry } from "@psyche/protocol";
+import type { MemoryStoreStatus, ThreadListEntry } from "@psyche/protocol";
 import { MEMORY_REVIEW_ROUTE } from "@psyche/protocol";
 import { Download, Trash2 } from "lucide-react";
 import { type ReactElement, type ReactNode, useCallback, useEffect, useId, useState } from "react";
