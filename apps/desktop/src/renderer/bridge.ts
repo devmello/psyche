@@ -1,4 +1,5 @@
-import { type SandboxPcState, t } from "@psyche/ui";
+import type { SandboxPcState } from "@psyche/ui";
+import { t } from "@psyche/ui/panel";
 import type { GatewayEvent, GatewayStatus } from "../client/index.ts";
 import type { PsycheBridge } from "../preload.ts";
 import { hostTerminalPort } from "../shell/host-terminal-port.ts";

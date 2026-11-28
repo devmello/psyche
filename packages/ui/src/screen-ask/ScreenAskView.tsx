@@ -2,17 +2,15 @@ import type { Message, ScreenCaptureRefusal, ScreenImageChoice } from "@psyche/p
 import { ArrowUp, Ellipsis, ExternalLink, Mic, Square, X } from "lucide-react";
 import {
   type FormEvent,
+  lazy,
   type PointerEvent,
   type ReactElement,
+  Suspense,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
-import { Markdown } from "../blocks/Markdown.tsx";
-import { MessageBlocks } from "../blocks/MessageBlocks.tsx";
-import { indexThreadBlocks, ThreadBlocksProvider } from "../blocks/thread-blocks.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Skeleton } from "../components/ui/skeleton.tsx";
 import { t } from "../i18n/core.ts";
@@ -108,6 +106,10 @@ export function orbState(
   return p.capture?.status === "capturing" ? "thinking" : "idle";
 }
 
+// The markdown stack and the block renderers are about a megabyte; the panel is warm for hours and
+// shows an answer rarely, so they load when the first answer arrives.
+const AnswerBody = lazy(() => import("./AnswerBody.tsx"));
+
 /** Within this many px of the bottom the answer keeps following new text. */
 const STICK_PX = 48;
 
@@ -120,7 +122,6 @@ function Answer({
 }): ReactElement {
   const scroll = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const index = useMemo(() => indexThreadBlocks(answer.messages), [answer.messages]);
   const streamed = answer.streamingText ?? "";
   const empty = answer.messages.length === 0 && streamed === "";
 
@@ -154,12 +155,9 @@ function Answer({
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_PX;
           }}
         >
-          <ThreadBlocksProvider index={index}>
-            {answer.messages.map((m) => (
-              <MessageBlocks key={m.id} message={m} />
-            ))}
-          </ThreadBlocksProvider>
-          {streamed !== "" ? <Markdown streaming>{streamed}</Markdown> : null}
+          <Suspense fallback={<Skeleton className="h-4 w-2/3" />}>
+            <AnswerBody messages={answer.messages} streamed={streamed} />
+          </Suspense>
         </div>
       )}
       {onOpen ? (

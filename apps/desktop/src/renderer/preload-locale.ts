@@ -1,4 +1,4 @@
-import { canonicalLocale, loadLocale, messageLocaleFor, runtimeLocale } from "@psyche/ui";
+import { canonicalLocale, loadLocale, messageLocaleFor, runtimeLocale } from "@psyche/ui/panel";
 import { desktopPlatform } from "./bridge.ts";
 
 /**

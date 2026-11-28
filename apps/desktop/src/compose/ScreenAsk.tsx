@@ -15,7 +15,7 @@ import {
   useSettings,
   useStore,
   useThread,
-} from "@psyche/ui";
+} from "@psyche/ui/panel";
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ShellPlatform } from "../shell/platform.ts";
 import {
