@@ -82,6 +82,21 @@ describe("security poll tick", () => {
     expect(sqls.filter((s) => /security_requests|DELETE|UPDATE|INSERT/.test(s))).toEqual([]);
   });
 
+  it("a quiet tick prepares no statement: the data_version probe is prepared once (M6)", async () => {
+    const { rec, sqls } = await setup();
+    rec.tick();
+    sqls.length = 0;
+    for (let i = 0; i < 10; i++) {
+      clock += 1000;
+      rec.tick();
+    }
+    expect(sqls).toEqual([]);
+    // Positive control: a real change still prepares the inbox read on the next tick.
+    cliInsert("r-prep");
+    rec.tick();
+    expect(sqls.some((s) => /FROM security_requests WHERE status = 'new'/.test(s))).toBe(true);
+  });
+
   it("the backstop rescans after 30 s and the prune runs hourly, not every tick", async () => {
     const { rec, sqls } = await setup();
     rec.tick();

@@ -350,3 +350,48 @@ describe("VM mode, Gateway side (L1–L5)", () => {
     expect(services.tools.get("exec")).toBeUndefined();
   });
 });
+
+describe("the VM status poll", () => {
+  it("asks the helper nothing while VM mode is off and no guest is known; turning it on polls", async () => {
+    home = mkdtempSync(join(tmpdir(), "psyche-vm-poll-"));
+    composed = await composeGateway({
+      env: {},
+      logger: silentLogger,
+      retentionIntervalMs: 0,
+      background: false,
+      config: { home, port: 0, dbPath: join(home, "psyche.db") },
+      model: { provider: new FakeModelProvider(), model: "fake/model" },
+      parts: [(s) => composeVm(s, { pollMs: 20 })],
+    });
+    let asked = 0;
+    let guests: VmGuest[] = [];
+    const helper = await FakeNode.connect(composed.gateway.config.nodeSocketPath, {
+      origin: composed.gateway.origin,
+      secret: composed.gateway.handshakeSecret,
+      deviceFamily: process.platform === "win32" ? "win-helper" : "mac-helper",
+      handlers: [
+        {
+          capability: { name: "vm.status", sideEffect: "read", streaming: false },
+          run: (): VmStatus => {
+            asked++;
+            return { guests, active: guests.length, maxActive: 2, supportsGuestProvisioning: true };
+          },
+        },
+      ],
+    });
+    nodes.push(helper);
+    const owner = await adminClient(composed.gateway);
+    clients.push(owner);
+    // Off, no guest: whatever the start-up check asked, nothing more follows.
+    await new Promise((r) => setTimeout(r, 60));
+    const idle = asked;
+    await new Promise((r) => setTimeout(r, 200));
+    expect(asked).toBe(idle);
+
+    // On: the poll runs again, and keeps running while a guest is known.
+    guests = [guest("running")];
+    await owner.call("settings.set", { key: VM_SETTING_KEYS.enabled, value: true }, ik());
+    await new Promise((r) => setTimeout(r, 200));
+    expect(asked).toBeGreaterThan(idle + 1);
+  });
+});

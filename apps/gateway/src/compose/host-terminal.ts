@@ -444,10 +444,36 @@ export function hostTerminalPart(opts: HostTerminalOptions = {}) {
     const backlogged = (deviceId: string): boolean =>
       connectionsOf(deviceId).some((c) => c.bufferedAmount() > limits.socketBacklogBytes);
 
+    /**
+     * The idle and revocation sweep runs only while a session exists (no timer at idle): armed by
+     * the first session, disarmed when the last one ends.
+     */
+    const sweepOnce = () => {
+      const t = now();
+      for (const s of [...sessions.values()]) {
+        if (t - s.lastActivity > limits.idleTimeoutMs) finish(s, "idle", null);
+      }
+      // Output stops promptly when admin is taken away or the device was revoked, even
+      // while its socket stays open (scopes are otherwise re-read on the next request).
+      for (const deviceId of new Set([...sessions.values()].map((s) => s.deviceId))) {
+        if (!stillAllowed(deviceId)) killDevice(deviceId, "device_revoked");
+      }
+    };
+    const armSweep = () => {
+      if (sweep !== undefined) return;
+      sweep = setInterval(sweepOnce, limits.sweepMs);
+      sweep.unref?.();
+    };
+    const disarmSweep = () => {
+      if (sweep !== undefined) clearInterval(sweep);
+      sweep = undefined;
+    };
+
     /** Ends a session once: the shell dies, the client hears why, the audit log records it. */
     const finish = (s: Session, reason: ExitReason, exitCode: number | null) => {
       if (sessions.get(s.id) !== s) return;
       sessions.delete(s.id);
+      if (sessions.size === 0) disarmSweep();
       if (s.flushTimer !== undefined) clearTimeout(s.flushTimer);
       s.flushTimer = undefined;
       for (const sub of s.subscriptions) sub.dispose();
@@ -764,6 +790,7 @@ export function hostTerminalPart(opts: HostTerminalOptions = {}) {
               droppedChars: 0,
             };
             sessions.set(s.id, s);
+            armSweep();
             s.subscriptions.push(
               pty.onData((data) => onData(s, data)),
               pty.onExit(({ exitCode }) => onExit(s, exitCode)),
@@ -833,24 +860,11 @@ export function hostTerminalPart(opts: HostTerminalOptions = {}) {
         gw.context.deviceDisconnected.add(detachDevice);
         gw.context.terminalSessions.owns = (deviceId, sessionId) =>
           sessions.get(sessionId)?.deviceId === deviceId;
-        sweep = setInterval(() => {
-          const t = now();
-          for (const s of [...sessions.values()]) {
-            if (t - s.lastActivity > limits.idleTimeoutMs) finish(s, "idle", null);
-          }
-          // Output stops promptly when admin is taken away or the device was revoked, even
-          // while its socket stays open (scopes are otherwise re-read on the next request).
-          for (const deviceId of new Set([...sessions.values()].map((s) => s.deviceId))) {
-            if (!stillAllowed(deviceId)) killDevice(deviceId, "device_revoked");
-          }
-        }, limits.sweepMs);
-        sweep.unref?.();
       },
       stop() {
         gateway?.context.deviceDisconnected.delete(detachDevice);
         if (gateway) gateway.context.terminalSessions.owns = null;
-        if (sweep !== undefined) clearInterval(sweep);
-        sweep = undefined;
+        disarmSweep();
         for (const t of graceTimers.values()) clearTimeout(t);
         graceTimers.clear();
         for (const s of [...sessions.values()]) finish(s, "gateway_stopped", null);

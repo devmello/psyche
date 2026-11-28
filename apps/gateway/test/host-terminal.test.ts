@@ -5,7 +5,7 @@ import { updateDevice } from "@psyche/db";
 import { type PresenceVerifier, presenceChallenge } from "@psyche/permissions";
 import type { ApprovalRequest } from "@psyche/protocol";
 import { FakeModelProvider } from "@psyche/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   HostTerminalOptions,
   PtyProcess,
@@ -829,5 +829,35 @@ describe("limits", () => {
         data: "b".repeat(900),
       }),
     ).toMatchObject({ ok: false, error: { code: "rate_limited" } });
+  });
+});
+
+describe("the idle and revocation sweep", () => {
+  it("runs no timer while no session is open: armed by the first session, disarmed by the last", async () => {
+    // A period no other part uses, so the spies count this sweep only.
+    const SWEEP = 43_210;
+    const set = vi.spyOn(globalThis, "setInterval");
+    const clear = vi.spyOn(globalThis, "clearInterval");
+    try {
+      const c = await boot({ limits: { flushMs: 0, sweepMs: SWEEP } });
+      const sweeps = () => set.mock.calls.filter((call) => call[1] === SWEEP).length;
+      expect(sweeps()).toBe(0);
+      const desk = await adminClient(c.gateway);
+      clients.push(desk);
+      const a = await open(desk);
+      const b = await open(desk);
+      expect(sweeps()).toBe(1); // one timer however many sessions
+      const timer = set.mock.results.find((_r, i) => set.mock.calls[i]?.[1] === SWEEP)?.value;
+      await desk.call("terminal.session.close", { sessionId: a.sessionId });
+      expect(clear.mock.calls.some((call) => call[0] === timer)).toBe(false);
+      await desk.call("terminal.session.close", { sessionId: b.sessionId });
+      expect(clear.mock.calls.some((call) => call[0] === timer)).toBe(true);
+      // The next session arms it again.
+      await open(desk);
+      expect(sweeps()).toBe(2);
+    } finally {
+      set.mockRestore();
+      clear.mockRestore();
+    }
   });
 });

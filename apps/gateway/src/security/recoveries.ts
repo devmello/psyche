@@ -146,6 +146,9 @@ export class SecurityRecoveries {
   }
 
   #lastDv: number | null = null;
+  /** Prepared once: the 1 Hz tick runs these, so re-preparing each second is pure overhead (M6). */
+  #dataVersion: { get(): unknown } | undefined;
+  #nextDueRows: { all(): unknown[] } | undefined;
   #lastScan = 0;
   #lastPrune = 0;
   /** Earliest `not_before` of a waiting recovery, in ms; null when none waits. */
@@ -157,7 +160,8 @@ export class SecurityRecoveries {
    * writes never move `data_version`, and it keeps its own copy, so `seal.ensure()` is unaffected.
    */
   tick(): void {
-    const dv = this.#d.db.sqlite.prepare("PRAGMA data_version").pluck().get() as number;
+    this.#dataVersion ??= this.#d.db.sqlite.prepare("PRAGMA data_version").pluck();
+    const dv = this.#dataVersion.get() as number;
     const nowMs = this.#d.now().getTime();
     // A clock that stepped back must not postpone the backstop.
     const stale = nowMs - this.#lastScan >= BACKSTOP_MS || nowMs < this.#lastScan;
@@ -187,9 +191,10 @@ export class SecurityRecoveries {
    * runs every tick and skips it, as it always did, so a planted row cannot postpone the real ones.
    */
   #refreshNextDue(): void {
-    const rows = this.#d.db.sqlite
-      .prepare("SELECT not_before AS t FROM security_recoveries WHERE status = 'waiting'")
-      .all() as { t: unknown }[];
+    this.#nextDueRows ??= this.#d.db.sqlite.prepare(
+      "SELECT not_before AS t FROM security_recoveries WHERE status = 'waiting'",
+    );
+    const rows = this.#nextDueRows.all() as { t: unknown }[];
     let min: number | null = null;
     for (const { t } of rows) {
       const ms =
