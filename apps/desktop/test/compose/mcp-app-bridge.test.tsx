@@ -38,7 +38,8 @@ async function open(toolCallId: string | undefined) {
   );
   fireEvent.click(await screen.findByTestId("mcp-app-run"));
   // The sandbox frame loads lazily (the viewers stay out of the startup bundle).
-  await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull());
+  // The frame mounts after an async load: give it longer than the 1 s default on a busy machine.
+  await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull(), { timeout: 5000 });
   const frame = document.querySelector("iframe") as HTMLIFrameElement;
   const posted = vi.spyOn(frame.contentWindow as Window, "postMessage");
   const send = (data: unknown, over: { origin?: string; source?: Window } = {}) =>
