@@ -696,11 +696,14 @@ function buildSearch(deps: SearchDeps, sqlite: PsycheDb["sqlite"]): ComposedSear
     return leftPending;
   };
   // One pass at a time, and only when something could have changed (compose/library-sync.ts).
+  let watermarkRows: { get(): unknown } | undefined;
   const librarySync = createLibrarySync({
     watermark: () => {
-      const row = deps.db.sqlite
-        .prepare("SELECT COUNT(*) AS n, MAX(created_at) AS c FROM library_items")
-        .get() as { n: number; c: string | null };
+      // Prepared once: the library sync asks every minute (M6).
+      watermarkRows ??= deps.db.sqlite.prepare(
+        "SELECT COUNT(*) AS n, MAX(created_at) AS c FROM library_items",
+      );
+      const row = watermarkRows.get() as { n: number; c: string | null };
       return `${row.n}|${row.c ?? ""}`;
     },
     reconcile: reconcileLibrary,

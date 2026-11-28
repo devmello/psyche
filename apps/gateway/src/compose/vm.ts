@@ -537,6 +537,7 @@ export function composeVm(services: ComposeServices, setup: VmSetup = {}): Compo
   let gateway: Gateway | null = null;
   const guests = new Map<string, Map<string, VmGuest>>();
   let timer: NodeJS.Timeout | undefined;
+  let unsubscribe: (() => void) | undefined;
   let stopped = false;
 
   /** The guest the owner's VM mode uses: the helper's (single) guest, when one reports. */
@@ -862,10 +863,17 @@ export function composeVm(services: ComposeServices, setup: VmSetup = {}): Compo
     },
   };
 
+  // The periodic poll runs only while the VM is on or a guest is known (M4): with the feature off
+  // and no guest, the helper is not asked at all. `refresh()` stays callable on demand.
+  const active = (): boolean =>
+    settingsOf(services).enabled || [...guests.values()].some((m) => m.size > 0);
+
   const schedule = () => {
     if (stopped) return;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
     const idle = setup.pollMs ?? 30_000;
-    if (idle <= 0) return;
+    if (idle <= 0 || !active()) return;
     const busy = [...guests.values()].some((m) => [...m.values()].some((g) => BUSY.has(g.phase)));
     timer = setTimeout(
       () => {
@@ -893,10 +901,18 @@ export function composeVm(services: ComposeServices, setup: VmSetup = {}): Compo
     async start(gw) {
       gateway = gw;
       await refresh();
+      unsubscribe = gw.bus.tap(["settings.changed"], (_event, payload) => {
+        const p = payload as { entries?: { key: string }[] } | undefined;
+        if (!(p?.entries ?? []).some((e) => e.key === VM_SETTING_KEYS.enabled)) return;
+        // Turned on: poll now. Turned off: the armed poll ends itself once no guest is known.
+        if (settingsOf(services).enabled) void refresh().finally(schedule);
+      });
       schedule();
     },
     async stop() {
       stopped = true;
+      unsubscribe?.();
+      unsubscribe = undefined;
       if (timer !== undefined) clearTimeout(timer);
       await runner.closeAll();
     },
