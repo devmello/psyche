@@ -46,7 +46,8 @@ function mount(over: { slot?: boolean; apps?: Record<string, McpApp> } = {}) {
 
 // The sandbox frame loads lazily (the viewers stay out of the startup bundle).
 const frameOf = async (): Promise<HTMLIFrameElement> => {
-  await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull());
+  // The frame mounts after an async load: give it longer than the 1 s default on a busy machine.
+  await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull(), { timeout: 5000 });
   return document.querySelector("iframe") as HTMLIFrameElement;
 };
 
