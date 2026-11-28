@@ -10,6 +10,10 @@ import {
 import { useGatewayQuery } from "../../data/hooks.ts";
 import type { UsageSummary } from "../../fixtures/index.ts";
 import { activeI18n, t } from "../../i18n/core.ts";
+import { tokens, usd } from "./usage-format.ts";
+
+export { tokens, usd };
+
 import { formatTime } from "../../lib/format.ts";
 import { cn } from "../../lib/utils.ts";
 import type { UsageSummaryData } from "../../shell/UsageFooter.tsx";
@@ -17,27 +21,6 @@ import { useSlots } from "../../slots.tsx";
 import { EmptyNotice, Group, LoadGate, type LoadProps, SectionFrame } from "./shared.tsx";
 
 /** Usage (UI design §3.18; architecture §4.4): tokens, cost, breakdowns, percent-remaining meter. */
-
-/** US dollars in the region format; amounts under 10 cents keep a third digit. */
-export function usd(n: number): string {
-  const digits = n < 0.1 && n > 0 ? 3 : 2;
-  return activeI18n().number(n, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
-}
-
-export function tokens(n: number): string {
-  const i18n = activeI18n();
-  if (n >= 1_000_000)
-    return t("settings.usage.millions", {
-      n: i18n.number(n / 1_000_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-    });
-  if (n >= 1000) return t("settings.usage.thousands", { n: i18n.number(Math.round(n / 1000)) });
-  return i18n.number(n);
-}
 
 /** Percent of the monthly budget left, as a meter with its value in text. */
 export function UsageMeter({

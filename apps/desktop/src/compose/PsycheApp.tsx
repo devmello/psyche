@@ -19,19 +19,13 @@ import {
   destinationFor,
   forkFromRoute,
   GatewayProvider,
-  GoalsScreen,
   HOME_POST_PARAM,
   HomeScreen,
-  InboxScreen,
   LIBRARY_SECTIONS,
-  LibraryScreen,
   type LibrarySection,
   legacyRedirect,
-  MemoryScreen,
   mailSettings,
   type OnboardingResult,
-  OverviewRun,
-  OverviewScreen,
   overviewAnchor,
   overviewRedirect,
   overviewRunHref,
@@ -40,11 +34,7 @@ import {
   parseRecentFilter,
   type RailItem,
   recentHref,
-  ScheduledScreen,
-  SearchScreen,
-  SpacePage,
   SpaceSwitcher,
-  SpacesScreen,
   sheetTab,
   ThreadContextDialog,
   ThreadContextMeter,
@@ -83,6 +73,21 @@ import { chatFileSlots } from "./attachments.tsx";
 import { FirstRun, onboardingRoute } from "./first-run.tsx";
 import { DesktopHelperBanner, fixTouchId } from "./helper.tsx";
 import { kitClient } from "./kit-client.ts";
+import {
+  LazyGoalsScreen,
+  LazyInboxScreen,
+  LazyLibraryScreen,
+  LazyMemoryScreen,
+  LazyOverviewRun,
+  LazyOverviewScreen,
+  LazyScheduledScreen,
+  LazySearchScreen,
+  LazySpacePage,
+  LazySpacesScreen,
+  lazySettingsRoute,
+  prefetchScreens,
+  Quiet,
+} from "./lazy-screens.tsx";
 import { LazyCanvas, LazyFilesPane, renderLazyMarkdownEditor } from "./lazy-viewers.tsx";
 import { renderLibraryThumbnail } from "./library-thumbnails.tsx";
 import { writeOnboarding } from "./onboarding.ts";
@@ -95,7 +100,6 @@ import {
   ServerSetupEntry,
   useClaimLanChoice,
 } from "./server-setup.tsx";
-import { settingsRoute } from "./settings.tsx";
 import { SideChatPane } from "./side-chat.tsx";
 import { useTranscriptMode } from "./transcript-mode.tsx";
 
@@ -274,7 +278,7 @@ export function screenRoute(route: string, navigate: (to: string) => void): Reac
       aria-label={label}
       data-testid={`screen-${parts[0]}`}
     >
-      {child}
+      <Quiet>{child}</Quiet>
     </section>
   );
   // The Feed and Ideas are Home sections and People is the Memory page: an old route shows its new place in place
@@ -306,7 +310,7 @@ export function screenRoute(route: string, navigate: (to: string) => void): Reac
       const entity = params.get("entity");
       return page(
         "Memory",
-        <MemoryScreen
+        <LazyMemoryScreen
           key={`${entity ?? ""}${params.get("add") === "1" ? ":add" : ""}`}
           kind={parseMemoryKind(params.get("kind"))}
           startAdding={params.get("add") === "1"}
@@ -324,7 +328,7 @@ export function screenRoute(route: string, navigate: (to: string) => void): Reac
       const q = new URLSearchParams(query).get("q") ?? "";
       return page(
         "Search",
-        <SearchScreen
+        <LazySearchScreen
           initialQuery={q}
           autoFocus
           onOpen={(hit) => {
@@ -336,7 +340,7 @@ export function screenRoute(route: string, navigate: (to: string) => void): Reac
     case "goals":
       return page(
         "Goals",
-        <GoalsScreen
+        <LazyGoalsScreen
           key={new URLSearchParams(query).get("add") === "1" ? "add" : "goals"}
           startAdding={new URLSearchParams(query).get("add") === "1"}
           selectedGoalId={parts[1] ?? null}
@@ -350,21 +354,25 @@ export function screenRoute(route: string, navigate: (to: string) => void): Reac
       return page(
         "Spaces",
         parts[1] === undefined ? (
-          <SpacesScreen
+          <LazySpacesScreen
             key={new URLSearchParams(query).get("new") === "1" ? "new" : "list"}
             onNavigate={navigate}
             startAdding={new URLSearchParams(query).get("new") === "1"}
             {...(hash ? { anchor: hash } : {})}
           />
         ) : (
-          <SpacePage key={parts[1]} spaceId={decodeURIComponent(parts[1])} onNavigate={navigate} />
+          <LazySpacePage
+            key={parts[1]}
+            spaceId={decodeURIComponent(parts[1])}
+            onNavigate={navigate}
+          />
         ),
       );
     }
     case "scheduled":
       return page(
         "Scheduled",
-        <ScheduledScreen
+        <LazyScheduledScreen
           key={route}
           onNavigate={navigate}
           {...(new URLSearchParams(query).get("tab") === "runs"
@@ -377,7 +385,7 @@ export function screenRoute(route: string, navigate: (to: string) => void): Reac
         "documents") as LibrarySection;
       return page(
         "Library",
-        <LibraryScreen
+        <LazyLibraryScreen
           section={section}
           onSectionChange={(next) => navigate(`/library/${next}`)}
           renderThumbnail={renderLibraryThumbnail}
@@ -391,7 +399,7 @@ export function screenRoute(route: string, navigate: (to: string) => void): Reac
       if (parts[1] === "run" && parts[2] !== undefined) {
         return page(
           "Overview",
-          <OverviewRun
+          <LazyOverviewRun
             runId={decodeURIComponent(parts[2])}
             {...(new URLSearchParams(query).get("step")
               ? { stepId: new URLSearchParams(query).get("step") as string }
@@ -406,7 +414,7 @@ export function screenRoute(route: string, navigate: (to: string) => void): Reac
       const anchor = overviewAnchor(route);
       return page(
         "Overview",
-        <OverviewScreen
+        <LazyOverviewScreen
           period={period}
           onPeriodChange={(next) => navigate(recentHref(next, filter))}
           onNavigate={navigate}
@@ -419,7 +427,7 @@ export function screenRoute(route: string, navigate: (to: string) => void): Reac
     case "inbox":
       return page(
         "Inbox",
-        <InboxScreen
+        <LazyInboxScreen
           onOpen={(n) => {
             if (n.route) navigate(n.route);
           }}
@@ -639,6 +647,8 @@ export function PsycheApp({ platform }: { platform: ShellPlatform }): ReactEleme
       kitClient(platform.gateway, platform.passkeys, platform.helper?.touchId, platform.password),
     [platform],
   );
+  // The screens load on demand; fetch them in idle time so the first visit shows no fallback.
+  useEffect(() => prefetchScreens(), []);
   // Messages typed while a remote Host is unreachable wait here and go out on reconnect, once.
   const outbox = useMemo(
     () =>
@@ -755,7 +765,7 @@ export function PsycheApp({ platform }: { platform: ShellPlatform }): ReactEleme
         onboardingRoute(route, navigate, platform, (r) =>
           completeOnboarding(platform, r, undefined, { rerun: true }),
         ) ??
-        settingsRoute(route, navigate, platform) ??
+        lazySettingsRoute(route, navigate, platform) ??
         screenRoute(route, navigate),
       agentSheet: (p) => <RoutedAgentSheet {...p} />,
       // The 2026 sidebar (redesign §5.1); the compact drawer shows its threads alone (§5.11).
