@@ -49,10 +49,16 @@ ARCH_ARGS=""
 if [ -n "${PSYCHE_HELPER_ARCH:-}" ]; then
   case "$PSYCHE_HELPER_ARCH" in arm64|x86_64) ARCH_ARGS="--arch $PSYCHE_HELPER_ARCH" ;; *) echo "PSYCHE_HELPER_ARCH must be arm64 or x86_64" >&2; exit 64 ;; esac
 fi
+# Release is built with -Osize (15.8 -> 12.8 MB stripped). Reflection metadata stays on:
+# "\(enumCase)" and String(describing:) need it to print case names.
+SIZE_ARGS=""
+if [ "$CONFIG" = release ]; then
+  SIZE_ARGS="-Xswiftc -Osize"
+fi
 # shellcheck disable=SC2086
-swift build --package-path "$HERE" -c "$CONFIG" $ARCH_ARGS --product psyche-helper
+swift build --package-path "$HERE" -c "$CONFIG" $ARCH_ARGS $SIZE_ARGS --product psyche-helper
 # shellcheck disable=SC2086
-BIN="$(swift build --package-path "$HERE" -c "$CONFIG" $ARCH_ARGS --show-bin-path)/psyche-helper"
+BIN="$(swift build --package-path "$HERE" -c "$CONFIG" $ARCH_ARGS $SIZE_ARGS --show-bin-path)/psyche-helper"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
