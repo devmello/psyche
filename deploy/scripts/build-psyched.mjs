@@ -133,8 +133,14 @@ export const SERVER_SUBSETS = {
   },
 };
 
-/** Optional dependencies psyched never needs: pdf.js only extracts text on the server, never renders. */
-export const DROP_PACKAGES = ["@napi-rs/canvas"];
+/**
+ * Packages psyched never loads at run time. `@napi-rs/canvas` is pdf.js's optional renderer (text
+ * extraction never renders). `adm-zip` and `global-agent` are onnxruntime-node's install-script
+ * dependencies (script/install.js unpacks the binary; dist/ never requires them). `node-addon-api`
+ * is the C++ header package better-sqlite3 and node-pty compile against; both ship prebuilt
+ * addons, so nothing loads it. Dropping one stops the pnpm walk at its edge (prunePnpmStore).
+ */
+export const DROP_PACKAGES = ["@napi-rs/canvas", "adm-zip", "global-agent", "node-addon-api"];
 
 /** Files in node_modules the runtime never reads. */
 const DEAD_FILE = /\.(map|d\.ts|d\.mts|d\.cts)$/;

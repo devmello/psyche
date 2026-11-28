@@ -738,6 +738,10 @@ describe("deploy/scripts/prune-package-waste.mjs (app size, phase 1)", () => {
       "cmaps/Adobe-Japan1-0.bcmap",
       "standard_fonts/FoxitSans.pfb",
       "wasm/openjpeg.wasm",
+      "wasm/openjpeg_nowasm_fallback.js",
+      "wasm/quickjs-eval.wasm",
+      "legacy/build/pdf.renderer.mjs",
+      "legacy/build/pdf.renderer.min.mjs",
       "LICENSE",
     ])
       put(`${pdf}/${f}`);
@@ -786,8 +790,20 @@ describe("deploy/scripts/prune-package-waste.mjs (app size, phase 1)", () => {
     put(`${ort}/libonnxruntime.1.30.0.dylib`, "dylib-bytes");
     put(`${ort}/libonnxruntime.1.dylib`, "dylib-bytes");
     put(`${ort}/onnxruntime_binding.node`, "binding");
+    const ortPkg = pkg("onnxruntime-node@1.30.0", "onnxruntime-node");
+    for (const f of [
+      "dist/index.js",
+      "dist/binding.js",
+      "lib/index.ts",
+      "lib/binding.js",
+      "script/install.js",
+      "package.json",
+    ])
+      put(`${ortPkg}/${f}`);
+    put(`${pnpm}/lock.yaml`, "lockfile");
     return app;
   }
+  const pnpm = "node_modules/.pnpm";
   const all = (dir: string, base = dir): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() && !e.isSymbolicLink()
@@ -821,7 +837,6 @@ describe("deploy/scripts/prune-package-waste.mjs (app size, phase 1)", () => {
         `${pdf}/legacy/build/pdf.mjs`,
         `${pdf}/legacy/build/pdf.worker.mjs`,
         `${pdf}/standard_fonts/FoxitSans.pfb`,
-        `${pdf}/wasm/openjpeg.wasm`,
       ]);
       const ptyDir = `${pnpm}/node-pty@1.1.0/node_modules/node-pty`;
       expect(left.filter((f) => f.startsWith(ptyDir))).toEqual([
@@ -845,6 +860,95 @@ describe("deploy/scripts/prune-package-waste.mjs (app size, phase 1)", () => {
         "packages/db/migrations/0001.sql",
         "packages/db/src/index.ts",
       ]);
+    } finally {
+      rmSync(app, { recursive: true, force: true });
+    }
+  });
+
+  it("drops onnxruntime's sources and install script and the pnpm lockfile, keeps its runtime", async () => {
+    const { prunePackageWaste } = await import(resolve(deploy, "scripts/prune-package-waste.mjs"));
+    const app = fixture();
+    try {
+      const r = prunePackageWaste(app);
+      expect(r.lockfile).toBe("lockfile".length);
+      expect(existsSync(join(app, pnpm, "lock.yaml"))).toBe(false);
+      const ort = `${pnpm}/onnxruntime-node@1.30.0/node_modules/onnxruntime-node`;
+      const left = all(app).filter((f) => f.startsWith(ort));
+      expect(left.filter((f) => !f.startsWith(`${ort}/bin/`)).sort()).toEqual([
+        `${ort}/dist/binding.js`,
+        `${ort}/dist/index.js`,
+        `${ort}/package.json`,
+      ]);
+      // The binary the runtime loads (dist/binding.js requires it) is still there.
+      expect(existsSync(join(app, ort, "bin/napi-v6/darwin/arm64/onnxruntime_binding.node"))).toBe(
+        true,
+      );
+    } finally {
+      rmSync(app, { recursive: true, force: true });
+    }
+  });
+
+  it("the drop list cuts install-time packages out of the pnpm walk and keeps the runtime chain", async () => {
+    const { prunePnpmStore } = await import(resolve(deploy, "scripts/pnpm-store.mjs"));
+    const { DROP_PACKAGES } = await import(resolve(deploy, "scripts/build-psyched.mjs"));
+    expect(DROP_PACKAGES).toEqual(
+      expect.arrayContaining(["adm-zip", "global-agent", "node-addon-api"]),
+    );
+    const app = mkdtempSync(join(tmpdir(), "psyche-drop-"));
+    try {
+      const store = (id: string, name: string) => join(app, pnpm, id, "node_modules", name);
+      const put = (p: string) => {
+        mkdirSync(p, { recursive: true });
+        writeFileSync(join(p, "index.js"), "x");
+      };
+      // onnxruntime-node needs adm-zip and global-agent (install-time only); global-agent needs
+      // serialize-error. better-sqlite3 needs node-addon-api (build-time only).
+      put(store("onnxruntime-node@1.30.0", "onnxruntime-node"));
+      put(store("adm-zip@0.6.1", "adm-zip"));
+      put(store("global-agent@4.1.6", "global-agent"));
+      put(store("serialize-error@8.1.0", "serialize-error"));
+      put(store("node-addon-api@8.9.2", "node-addon-api"));
+      put(store("better-sqlite3@13.0.3", "better-sqlite3"));
+      const link = (from: string, to: string) => symlinkSync(to, from);
+      const onnxNm = join(app, pnpm, "onnxruntime-node@1.30.0", "node_modules");
+      link(join(onnxNm, "adm-zip"), "../../adm-zip@0.6.1/node_modules/adm-zip");
+      link(join(onnxNm, "global-agent"), "../../global-agent@4.1.6/node_modules/global-agent");
+      const gaNm = join(app, pnpm, "global-agent@4.1.6", "node_modules");
+      link(
+        join(gaNm, "serialize-error"),
+        "../../serialize-error@8.1.0/node_modules/serialize-error",
+      );
+      const sqliteNm = join(app, pnpm, "better-sqlite3@13.0.3", "node_modules");
+      link(
+        join(sqliteNm, "node-addon-api"),
+        "../../node-addon-api@8.9.2/node_modules/node-addon-api",
+      );
+      const workspace = join(app, "packages", "search", "node_modules");
+      mkdirSync(workspace, { recursive: true });
+      link(
+        join(workspace, "onnxruntime-node"),
+        "../../../node_modules/.pnpm/onnxruntime-node@1.30.0/node_modules/onnxruntime-node",
+      );
+      link(
+        join(workspace, "better-sqlite3"),
+        "../../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3",
+      );
+
+      const removed = prunePnpmStore(app, [workspace], DROP_PACKAGES);
+      expect(removed).toBe(4);
+      const ids = readdirSync(join(app, pnpm)).sort();
+      expect(ids).toEqual(["better-sqlite3@13.0.3", "onnxruntime-node@1.30.0"]);
+      expect(existsSync(join(sqliteNm, "node-addon-api"))).toBe(false);
+      expect(existsSync(join(onnxNm, "adm-zip"))).toBe(false);
+      expect(existsSync(join(onnxNm, "global-agent"))).toBe(false);
+      expect(
+        existsSync(
+          join(app, pnpm, "onnxruntime-node@1.30.0/node_modules/onnxruntime-node/index.js"),
+        ),
+      ).toBe(true);
+      expect(
+        existsSync(join(app, pnpm, "better-sqlite3@13.0.3/node_modules/better-sqlite3/index.js")),
+      ).toBe(true);
     } finally {
       rmSync(app, { recursive: true, force: true });
     }

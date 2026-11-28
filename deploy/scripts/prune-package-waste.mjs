@@ -68,8 +68,20 @@ export const PACKAGE_WASTE = {
     "legacy/build/pdf.worker.min.mjs",
     "legacy/build/pdf.sandbox.mjs",
     "legacy/build/pdf.sandbox.min.mjs",
+    // Canvas rendering: loaded only when GlobalWorkerOptions.rendererSrc is set, which text
+    // extraction never does.
+    "legacy/build/pdf.renderer.mjs",
+    "legacy/build/pdf.renderer.min.mjs",
+    // Form scripting (quickjs) loads only with enableScripting, which is off. JPX (openjpeg) is
+    // decoded only when an image is painted; a missing decoder warns and fails that decode only.
+    "wasm/quickjs-eval.wasm",
+    "wasm/openjpeg.wasm",
+    "wasm/openjpeg_nowasm_fallback.js",
   ],
   "playwright-core": ["lib/vite"],
+  // onnxruntime-node loads `dist/` (its main). `lib/` holds the TypeScript sources it compiled
+  // from, and `script/` the install-time binary fetch; neither is read at run time.
+  "onnxruntime-node": ["lib", "script"],
   // node-pty loads its prebuilt `prebuilds/<platform>-<arch>/pty.node` (lib/utils.js falls back to
   // build/Release only when that is missing). deps/ and third_party/ (Windows conpty sources) and
   // src/ are the native build inputs: ~3.9 MiB, never read on macOS.
@@ -218,10 +230,16 @@ export function dedupeSiblingCopies(appDir) {
   return saved;
 }
 
-/** Everything above, in order; returns the megabytes each step removed. */
+/** pnpm's install state (`.pnpm/lock.yaml`, about 0.5 MB). Nothing reads it at run time. */
+export function removePnpmLockfile(appDir) {
+  return drop(join(appDir, "node_modules", ".pnpm", "lock.yaml"));
+}
+
+/** Everything above, in order; returns the bytes each step removed. */
 export function prunePackageWaste(appDir) {
   const installed = pruneInstalledPackages(appDir);
   const workspaces = pruneWorkspaceTests(appDir);
   const dupes = dedupeSiblingCopies(appDir);
-  return { installed: installed.bytes, workspaces, dupes, packages: installed.packages };
+  const lockfile = removePnpmLockfile(appDir);
+  return { installed: installed.bytes, workspaces, dupes, lockfile, packages: installed.packages };
 }
