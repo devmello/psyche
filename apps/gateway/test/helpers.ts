@@ -69,8 +69,12 @@ export class TestClient {
     this.ws = ws;
     ws.on("message", (data) => {
       const frame = JSON.parse(data.toString()) as Json;
-      if (frame.type === "res") this.#waiting.get(String(frame.id))?.(frame);
-      else if (frame.type === "event") this.events.push(frame);
+      if (frame.type === "res") {
+        const id = String(frame.id);
+        const waiter = this.#waiting.get(id);
+        this.#waiting.delete(id); // a long-lived client (the soak) would keep every response
+        waiter?.(frame);
+      } else if (frame.type === "event") this.events.push(frame);
     });
   }
 

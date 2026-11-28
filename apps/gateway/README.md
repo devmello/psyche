@@ -111,6 +111,10 @@ Hourly (`src/retention.ts`): level-3 tool payloads (`tool_payloads`) older than 
 
 `src/run-trace/sink.ts` is the one sink for every run's steps (run trace §4.2): the session controller feeds it each agent event, the loop's `onSubagentEvent` feeds helper runs (their own `runs` rows with `parentRunId` and `rootRunId`), and `tool_result_persist` stores tool inputs and outputs as `tool_payloads` (1 MB each, head and tail past it) with 2 KB previews on the step. Thinking steps keep the `chat.reasoning` stepId; other steps get `stp_` ids, carried on `ToolCall.stepId`. Every stored or streamed string goes through `traceRedact` (the vault's `SecretRedactor` and credential-like URL parameters). Incognito runs stream `run.step` but are never written. `runs.*` is in `src/handlers/runs.ts`; `runs.export` writes `psyche-trace+json` v1 (a .zip with frames) or Markdown, inline up to 8 MB, else to the Library.
 
+## Soak harness
+
+`test/soak/gateway.soak.ts` drives a composed Gateway as a paired device (chat turns on the fake model, threads, memory, search, run and task lists, subscriptions, connects) and logs post-GC heap every N iterations; it is outside `vitest run`. Run it niced: `cd apps/gateway && SOAK_ITERATIONS=3000 SOAK_OUT=/tmp/soak nice -n 10 pnpm exec vitest run -c vitest.soak.config.ts --maxWorkers=1`, then `node test/soak/snapshot-diff.mjs /tmp/soak/start.heapsnapshot /tmp/soak/end.heapsnapshot`. `SOAK_ONLY=chat,memory` narrows the flows.
+
 ## Public API (`src/index.ts`)
 
 `startGateway(options) → Gateway` (options: `config`, `env`, `logger`, `now`, `db`, `agent`, `broker`, `memory`, `limits`, `retentionIntervalMs`), `resolveConfig`, `readConfigFile`, `SessionController`, `NodeRegistry` (live nodes as `NodeClient`s), `recoverAfterRestart`, `runRetention`, `keyFingerprint`, `DESKTOP_AUTO_SCOPES`, the placeholders `UnavailableAgentLoop` and `LockedPermissionBroker`.
