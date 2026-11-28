@@ -55,6 +55,10 @@
       "types": "./src/spaces/index.ts",
       "default": "./src/spaces/index.ts"
     },
+    "./panel": {
+      "types": "./src/panel.ts",
+      "default": "./src/panel.ts"
+    },
     "./capabilities": {
       "types": "./src/screens/capabilities/index.ts",
       "default": "./src/screens/capabilities/index.ts"

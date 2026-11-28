@@ -1,5 +1,5 @@
 import type { Message } from "@psyche/protocol";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   orbState,
@@ -117,7 +117,7 @@ describe("ScreenAskView (Siri-simple)", () => {
     expect(live()?.getAttribute("aria-busy")).toBe("false");
   });
 
-  it("answers with the chat's renderer, in a scroll area with a maximum height", () => {
+  it("answers with the chat's renderer, in a scroll area with a maximum height", async () => {
     const onOpen = vi.fn();
     view({
       text: "q",
@@ -127,7 +127,10 @@ describe("ScreenAskView (Siri-simple)", () => {
     const area = screen.getByTestId("screen-ask-answer");
     expect(area.className).toContain("overflow-y-auto");
     expect(area.className).toMatch(/max-h-/);
-    expect(area.querySelector("[data-streamdown=strong]")?.textContent).toBe("libfoo");
+    // The markdown renderer loads with the first answer.
+    await waitFor(() =>
+      expect(area.querySelector("[data-streamdown=strong]")?.textContent).toBe("libfoo"),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Open in Psyche" }));
     expect(onOpen).toHaveBeenCalledOnce();
     // Sent: the input is the question, with no send or mic.

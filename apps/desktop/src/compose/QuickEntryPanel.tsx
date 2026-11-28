@@ -1,4 +1,4 @@
-import { AppearanceProvider, GatewayProvider, t } from "@psyche/ui";
+import { AppearanceProvider, GatewayProvider, t } from "@psyche/ui/panel";
 import {
   type CSSProperties,
   type ReactElement,

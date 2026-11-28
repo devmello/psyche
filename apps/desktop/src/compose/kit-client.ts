@@ -4,7 +4,7 @@ import {
   type GatewayClient,
   type GatewayEvent,
   GatewayRequestError,
-} from "@psyche/ui";
+} from "@psyche/ui/panel";
 import type { GatewayStatus } from "../client/status.ts";
 import { approvalPresence, type PasskeyHost, passkeyErrorText } from "../lib/webauthn.ts";
 import type { GatewayPort, PasswordPort, TouchIdPort } from "../shell/platform.ts";
