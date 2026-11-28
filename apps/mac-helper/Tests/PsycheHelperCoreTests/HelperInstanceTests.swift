@@ -49,6 +49,26 @@ struct HelperInstanceTests {
         #expect(w2.check() && flag.count == 2)
     }
 
+    @Test func replacingTheExecutableIsNoticedByTheDirectoryWatchWithoutAPoll() async throws {
+        let dir = try tempDir()
+        let exe = (dir as NSString).appendingPathComponent("psyche-helper")
+        try Data("v1".utf8).write(to: URL(fileURLWithPath: exe))
+        let flag = Flag()
+        // A one-hour backstop timer: only the file-system event can fire in this test.
+        let w = BundleWatcher(executablePath: exe, interval: 3600) { flag.count += 1 }
+        w.start()
+        defer { w.stop() }
+        // Positive control: rewriting in place keeps the inode and must not fire.
+        try Data("v1!".utf8).write(to: URL(fileURLWithPath: exe), options: [])
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(flag.count == 0)
+        let staged = exe + ".new"
+        try Data("v2".utf8).write(to: URL(fileURLWithPath: staged))
+        _ = rename(staged, exe)
+        for _ in 0..<50 where flag.count == 0 { try await Task.sleep(nanoseconds: 100_000_000) }
+        #expect(flag.count == 1)
+    }
+
     @Test func signingKinds() {
         #expect(SigningKind.classify(signed: false, adhoc: false, leafCommonName: nil) == .unsigned)
         #expect(SigningKind.classify(signed: true, adhoc: true, leafCommonName: nil) == .adhoc)

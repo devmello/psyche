@@ -50,10 +50,11 @@ public final class BundleWatcher: @unchecked Sendable {
     private let interval: TimeInterval
     private let onChange: @Sendable () -> Void
     private var timer: DispatchSourceTimer?
+    private var sources: [DispatchSourceFileSystemObject] = []
     private let lock = NSLock()
     private var fired = false
 
-    public init(executablePath: String, interval: TimeInterval = 30, onChange: @escaping @Sendable () -> Void) {
+    public init(executablePath: String, interval: TimeInterval = 600, onChange: @escaping @Sendable () -> Void) {
         path = executablePath
         original = Self.identity(executablePath)
         self.interval = interval
@@ -84,13 +85,32 @@ public final class BundleWatcher: @unchecked Sendable {
         return true
     }
 
+    /// Watches the executable and its enclosing directories (up to the folder that holds the
+    /// `.app`) with file-system event sources, so a replace, delete or move is noticed at once
+    /// and an idle helper wakes for nothing. A slow timer (`interval`) stays as a backstop for
+    /// anything a directory event misses (a network volume, a rename higher up the path).
     public func start(queue: DispatchQueue = .global(qos: .utility)) {
+        var made: [DispatchSourceFileSystemObject] = []
+        var dir = (path as NSString).deletingLastPathComponent
+        for _ in 0..<5 where !dir.isEmpty && dir != "/" {
+            let fd = open(dir, O_EVTONLY | O_CLOEXEC)
+            if fd >= 0 {
+                let src = DispatchSource.makeFileSystemObjectSource(
+                    fileDescriptor: fd, eventMask: [.write, .rename, .delete, .link, .revoke], queue: queue)
+                src.setEventHandler { [weak self] in self?.check() }
+                src.setCancelHandler { close(fd) }
+                made.append(src)
+            }
+            dir = (dir as NSString).deletingLastPathComponent
+        }
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(2))
+        t.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(max(1, Int(interval / 10))))
         t.setEventHandler { [weak self] in self?.check() }
         lock.lock()
         timer = t
+        sources = made
         lock.unlock()
+        for src in made { src.resume() }
         t.resume()
     }
 
@@ -98,6 +118,8 @@ public final class BundleWatcher: @unchecked Sendable {
         lock.lock()
         timer?.cancel()
         timer = nil
+        for src in sources { src.cancel() }
+        sources = []
         lock.unlock()
     }
 }
