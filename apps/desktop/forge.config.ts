@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
 import { MakerDeb } from "@electron-forge/maker-deb";
@@ -35,6 +35,7 @@ import {
   wrongArchAddons,
 } from "./src/packaging/linux-bundle.ts";
 import { pruneLocales, pruneWin32Locales } from "./src/packaging/locales.ts";
+import { keepNodePtyLibFile } from "./src/packaging/node-pty.ts";
 import {
   describeSigning,
   macSigningOptions,
@@ -120,7 +121,11 @@ function copyNodePty(buildPath: string, platform: string, arch: string): void {
   const dest = join(buildPath, "node_modules", "node-pty");
   mkdirSync(dest, { recursive: true });
   cpSync(join(src, "package.json"), join(dest, "package.json"));
-  cpSync(join(src, "lib"), join(dest, "lib"), { recursive: true });
+  const lib = join(src, "lib");
+  cpSync(lib, join(dest, "lib"), {
+    recursive: true,
+    filter: (f) => keepNodePtyLibFile(relative(lib, f), platform),
+  });
   const prebuild = join("prebuilds", `${platform}-${arch}`);
   if (existsSync(join(src, prebuild))) {
     cpSync(join(src, prebuild), join(dest, prebuild), {
