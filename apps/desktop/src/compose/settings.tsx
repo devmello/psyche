@@ -26,10 +26,11 @@ import type {
 } from "../shell/platform.ts";
 import { useAboutInfo } from "./about.ts";
 import { BackupsPanel } from "./backups.tsx";
-import { DesktopDevicesSettings, useThisDeviceId } from "./helper.tsx";
+import { useThisDeviceId } from "./helper.tsx";
+import { DesktopDevicesSettings } from "./helper-settings.tsx";
 import { LogViewer } from "./logs.tsx";
-import { ComputerUseSettings, NotificationsSettings } from "./permissions.tsx";
-import { RemotePresencePanel } from "./remote-presence.tsx";
+import { ComputerUseSettings, NotificationsSettings } from "./permissions-settings.tsx";
+import { RemotePresencePanel } from "./remote-presence-panel.tsx";
 import { ZoomSetting } from "./ZoomSetting.tsx";
 
 /**

@@ -5,7 +5,10 @@ import { MockGateway } from "@psyche/ui/testing";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFixtureWorld, FIXTURE_NOW } from "../../../../packages/ui/src/fixtures/index.ts";
-import { ComputerUseSettings, NotificationsSettings } from "../../src/compose/permissions.tsx";
+import {
+  ComputerUseSettings,
+  NotificationsSettings,
+} from "../../src/compose/permissions-settings.tsx";
 import type { HelperPermissionsState, ShellPlatform } from "../../src/shell/platform.ts";
 
 /**

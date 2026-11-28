@@ -559,7 +559,10 @@ describe("the Overview route (agent-overview-2026 §3)", () => {
     const { platform } = webPlatform();
     render(<PsycheApp platform={platform} />);
     const screenEl = await screen.findByTestId("screen-overview");
-    expect(within(screenEl).getByRole("heading", { level: 1, name: "Flash & you" })).toBeTruthy();
+    // The Overview loads on demand: wait for its chunk behind the page chrome.
+    expect(
+      await within(screenEl).findByRole("heading", { level: 1, name: "Flash & you" }),
+    ).toBeTruthy();
     const month = within(screenEl).getByRole("radio", { name: "Month" });
     expect(month.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(within(screenEl).getByRole("radio", { name: "All time" }));

@@ -24,7 +24,7 @@ import {
 import { t } from "../../i18n/core.ts";
 import type { MessageId } from "../../i18n/index.ts";
 import { formatTime } from "../../lib/format.ts";
-import { tokens as formatTokens, usd } from "../../screens/settings/UsageSection.tsx";
+import { tokens as formatTokens, usd } from "../../screens/settings/usage-format.ts";
 import { ms, usageTokens } from "./model.ts";
 
 /**

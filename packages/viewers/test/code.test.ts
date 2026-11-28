@@ -20,3 +20,21 @@ describe("code highlighting", () => {
     expect(await highlightTokens(code, "no-such-lang")).toEqual([]);
   });
 });
+
+describe("code languages", () => {
+  it("has a grammar loader for every language a file maps to", async () => {
+    const { CODE_LANGS } = await import("../src/core/code.ts");
+    const exts = ["ts", "py", "rs", "sh", "vue", "mdx", "yml", "kt", "dockerfile", "jsonl"];
+    for (const ext of exts) {
+      const lang = languageFor(`a.${ext}`);
+      expect(CODE_LANGS[lang], `${ext} -> ${lang}`).toBeDefined();
+    }
+    expect(CODE_LANGS.text).toBeUndefined();
+  });
+
+  it("highlights a language with embedded grammars (vue)", async () => {
+    const code = "<template><div>{{ a }}</div></template>\n<script>export default {}</script>\n";
+    const tokens = await highlightTokens(code, "vue", "dark");
+    expect(tokens.some((t) => t.color !== undefined)).toBe(true);
+  });
+});

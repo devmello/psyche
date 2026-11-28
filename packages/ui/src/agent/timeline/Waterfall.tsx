@@ -19,7 +19,7 @@ import { t } from "../../i18n/core.ts";
 import type { MessageId } from "../../i18n/index.ts";
 import { formatTime } from "../../lib/format.ts";
 import { cn } from "../../lib/utils.ts";
-import { tokens as formatTokens, usd } from "../../screens/settings/UsageSection.tsx";
+import { tokens as formatTokens, usd } from "../../screens/settings/usage-format.ts";
 import type { ReplayClock } from "./clock.ts";
 import type { VisibleRow } from "./model.ts";
 import { ROW_HEIGHT, useVirtualRows } from "./virtual.ts";

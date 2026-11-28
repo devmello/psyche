@@ -39,6 +39,22 @@
       "types": "./src/screens/onboarding/index.ts",
       "default": "./src/screens/onboarding/index.ts"
     },
+    "./screens/*": {
+      "types": "./src/screens/*/index.ts",
+      "default": "./src/screens/*/index.ts"
+    },
+    "./memory-page": {
+      "types": "./src/memory-page/index.ts",
+      "default": "./src/memory-page/index.ts"
+    },
+    "./overview": {
+      "types": "./src/overview/index.ts",
+      "default": "./src/overview/index.ts"
+    },
+    "./spaces": {
+      "types": "./src/spaces/index.ts",
+      "default": "./src/spaces/index.ts"
+    },
     "./capabilities": {
       "types": "./src/screens/capabilities/index.ts",
       "default": "./src/screens/capabilities/index.ts"

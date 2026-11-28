@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { PANEL_ROUTES } from "./src/lib/app-path.ts";
+import { univerHyphenation } from "./src/lib/vite-univer-hyphenation.ts";
 
 const projectDir = fileURLToPath(new URL(".", import.meta.url));
 
@@ -70,5 +71,5 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
   },
   define: { __PSYCHE_APP_VERSION__: JSON.stringify(APP_VERSION) },
-  plugins: [react(), tailwindcss(), devCsp(), panelRoutes()],
+  plugins: [react(), tailwindcss(), devCsp(), panelRoutes(), univerHyphenation()],
 });
