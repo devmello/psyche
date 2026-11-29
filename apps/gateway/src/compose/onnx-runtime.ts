@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync, realpathSync } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { restrictToOwner } from "@psyche/hostfs";
 import { PsycheError } from "@psyche/protocol";
 import { importWorkspaceOrt, type OrtModule } from "@psyche/search";
@@ -186,8 +186,27 @@ export class OnnxRuntime {
     return this.spec.packages.reduce((n, p) => n + p.sizeBytes, 0);
   }
 
-  /** True when the installed folder matches every committed hash exactly. */
-  async verify(dir: string = this.dir): Promise<boolean> {
+  /** How many times a folder was hashed in this process (tests). */
+  hashRuns = 0;
+  /** The folder this process already verified; cleared by an install or repair. */
+  #verified = false;
+
+  /**
+   * True when the installed folder matches every committed hash exactly. False means "missing or
+   * different" (reinstall). Any other failure (EMFILE, EIO, EACCES) throws and changes nothing:
+   * a good install is never deleted over a transient error. The installed folder is hashed once
+   * per process; `fresh` hashes it again.
+   */
+  async verify(dir: string = this.dir, options: { fresh?: boolean } = {}): Promise<boolean> {
+    const own = dir === this.dir;
+    if (own && this.#verified && options.fresh !== true) return true;
+    const ok = await this.#verifyTree(dir);
+    if (own) this.#verified = ok;
+    return ok;
+  }
+
+  async #verifyTree(dir: string): Promise<boolean> {
+    this.hashRuns++;
     try {
       const tree = await hashTree(dir);
       if (tree === null) return false;
@@ -208,8 +227,10 @@ export class OnnxRuntime {
         if (treeDigest(own) !== p.treeSha256) return false;
       }
       return rest.size === 0;
-    } catch {
-      return false;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") return false;
+      throw err;
     }
   }
 
@@ -226,6 +247,7 @@ export class OnnxRuntime {
 
   async #ensure(options: EnsureOptions): Promise<string> {
     if (await this.verify()) return this.dir;
+    this.#verified = false;
     await rm(this.dir, { recursive: true, force: true });
     await this.#install(options);
     return this.dir;
@@ -300,8 +322,10 @@ export class OnnxRuntime {
         { mode: 0o600 },
       );
       // `verify` ignores manifest.json; the folder is final once it is renamed.
+      this.#verified = false;
       await rm(this.dir, { recursive: true, force: true });
       await rename(stage, this.dir);
+      this.#verified = true; // the stage was verified byte for byte and moved, not copied
       options.onProgress?.(total, total);
     } finally {
       await rm(tmp, { recursive: true, force: true });
@@ -395,8 +419,8 @@ export interface OrtProviderOptions {
   arch?: string;
   /**
    * A checkout (not a packaged psyched): when no downloaded copy exists, the workspace's own
-   * `onnxruntime-node` is used instead of a download. Packaged builds never set this, and ship
-   * nothing to fall back to.
+   * `onnxruntime-node` is used instead of a download. Only true when `workspaceOrtInCheckout()`
+   * says the module resolves inside the repository checkout; anything else downloads.
    */
   workspaceFallback?: boolean;
   fetch?: typeof fetch;
@@ -454,14 +478,45 @@ export function createOrtProvider(options: OrtProviderOptions): OrtProvider {
   };
 }
 
+/**
+ * True only when `onnxruntime-node`, resolved the way `@psyche/search` resolves it, is a file
+ * inside the repository checkout that holds `@psyche/search` (found by walking up to
+ * `pnpm-workspace.yaml`, paths compared after realpath). In a packaged psyched the search sources
+ * are bundled and nothing resolves; a stray `node_modules` in a parent folder (`/Applications`,
+ * `/`) resolves outside any checkout. Both fail closed to the verified download.
+ */
+export function workspaceOrtInCheckout(
+  deps: { searchEntry?: () => string; resolveOrt?: (from: string) => string } = {},
+): boolean {
+  try {
+    const entry = realpathSync(
+      (deps.searchEntry ?? (() => createRequire(import.meta.url).resolve("@psyche/search")))(),
+    );
+    let root: string | undefined;
+    for (let d = dirname(entry); ; d = dirname(d)) {
+      if (existsSync(join(d, "pnpm-workspace.yaml"))) {
+        root = d;
+        break;
+      }
+      if (dirname(d) === d) break;
+    }
+    if (root === undefined) return false;
+    const ort = realpathSync(
+      (deps.resolveOrt ?? ((from) => createRequire(from).resolve("onnxruntime-node")))(entry),
+    );
+    return ort.startsWith(`${root}${sep}`);
+  } catch {
+    return false;
+  }
+}
+
 const providers = new Map<string, OrtProvider>();
 
 /** One provider per `$PSYCHE_HOME` in this process (search and memory recall share its loaded copy). */
 export function ortProviderFor(home: string): OrtProvider {
   let p = providers.get(home);
   if (p === undefined) {
-    // The launcher of a packaged psyched sets PSYCHE_BUILD_INFO; a checkout does not.
-    p = createOrtProvider({ home, workspaceFallback: process.env.PSYCHE_BUILD_INFO === undefined });
+    p = createOrtProvider({ home, workspaceFallback: workspaceOrtInCheckout() });
     providers.set(home, p);
   }
   return p;

@@ -8361,7 +8361,7 @@ export interface MemoryRecallStatus {
     vectors?: number;
 }
 
-export type MemoryRecallFallback = "model_missing" | "no_embedding_model" | "cloud_not_allowed" | "error";
+export type MemoryRecallFallback = "model_missing" | "runtime_missing" | "no_embedding_model" | "cloud_not_allowed" | "error";
 
 export type MemoryRecallMode = "markdown" | "embeddings";
 

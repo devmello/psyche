@@ -24717,6 +24717,7 @@ public enum MemoryRecallFallback: String, Codable, Sendable {
     case error = "error"
     case modelMissing = "model_missing"
     case noEmbeddingModel = "no_embedding_model"
+    case runtimeMissing = "runtime_missing"
 }
 
 public enum MemoryRecallMode: String, Codable, Sendable {

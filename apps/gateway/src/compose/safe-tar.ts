@@ -214,11 +214,12 @@ export async function extractTgz(
         }
       }
     }
+    // Only the end-of-archive zero block proves nothing was cut off, at a block boundary or not.
+    if (!ended) throw bad("the archive is truncated");
   } catch (err) {
     await openFh?.close().catch(() => {});
     if (signal?.aborted === true) throw new PsycheError("cancelled", "extraction cancelled");
     throw err;
   }
-  if (!ended && (remaining > 0 || filled > 0)) throw bad("the archive is truncated");
   return written;
 }

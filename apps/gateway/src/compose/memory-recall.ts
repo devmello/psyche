@@ -58,6 +58,8 @@ export type LocalEmbedderLoader = (model: string) => Promise<
       model: string;
       floor?: number;
       load: () => Promise<SearchEmbedder & { release?(): Promise<void> }>;
+      /** Set while the model's runtime downloads: recall is text only until it settles. */
+      runtimePending?: Promise<void>;
     }
   | undefined
 >;
@@ -81,12 +83,15 @@ export function defaultLocalLoader(home: string): LocalEmbedderLoader {
       })),
     });
     for (const f of files) if (!(await manager.has(f.file))) return undefined;
-    // The runtime is downloaded by turning semantic search on, never here.
+    // Recall in embeddings mode needs the runtime too. If this install never enabled semantic
+    // search it downloads it here, through the same verified, single-flight installer.
     const ort = ortProviderFor(home);
-    if (!(await ort.ready())) return undefined;
+    const runtimePending = (await ort.ready()) ? undefined : ort.ensure();
+    runtimePending?.catch(() => {});
     return {
       model: `builtin/${spec.id}`,
       floor: spec.floor,
+      ...(runtimePending === undefined ? {} : { runtimePending }),
       load: () =>
         createOnnxEmbedder({
           spec,
@@ -170,6 +175,14 @@ export function createMemoryRecall(deps: MemoryRecallDeps) {
       if (found === undefined) {
         use(undefined);
         status = { mode, state: "text_only", fallback: "model_missing" };
+        return;
+      }
+      if (found.runtimePending !== undefined) {
+        // The runtime is on its way: text only meanwhile, then apply again (or stay as is if the
+        // download failed; the next settings change or start retries).
+        use(undefined);
+        status = { mode, state: "text_only", fallback: "runtime_missing" };
+        void found.runtimePending.then(() => apply()).catch(() => {});
         return;
       }
       lazy = lazyEmbedder({

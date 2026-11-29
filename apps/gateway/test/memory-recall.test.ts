@@ -169,4 +169,40 @@ describe("memory recall modes", () => {
     expect(gw.memory.vectorMode).toBe("off");
     expect(await ask("cash budget voyage")).not.toContain(RECALL_TITLE);
   }, 30_000);
+
+  it("is text only with its own reason while the runtime downloads, then semantic without a restart", async () => {
+    home = mkdtempSync(join(tmpdir(), "psyche-memory-recall-rt-"));
+    const embedder = fakeEmbedder([
+      ["budget", "spend"],
+      ["trip", "lisbon"],
+    ]);
+    let release: () => void = () => {};
+    let pending: Promise<void> | undefined = new Promise<void>((r) => {
+      release = r;
+    });
+    composed = await composeGateway({
+      logger: silentLogger,
+      retentionIntervalMs: 0,
+      background: false,
+      config: { home, port: 0, dbPath: join(home, "psyche.db") },
+      model: { provider: recording(), model: "scripted/main" },
+      memoryRecallLocal: async () => ({
+        model: embedder.model,
+        load: async () => embedder,
+        ...(pending === undefined ? {} : { runtimePending: pending }),
+      }),
+    });
+    const owner = await adminClient(composed.gateway);
+    clients.push(owner);
+    const recall = async () =>
+      (await owner.call<{ recall?: MemoryRecallStatus }>("memory.status", {})).recall;
+    await owner.call("settings.set", { key: "memory.recall.mode", value: "embeddings" }, ik());
+    await waitFor(async () => ((await recall())?.state === "text_only" ? true : undefined));
+    expect(await recall()).toMatchObject({ state: "text_only", fallback: "runtime_missing" });
+    // The installer finishes: recall switches on by itself.
+    pending = undefined;
+    release();
+    await waitFor(async () => ((await recall())?.state === "semantic" ? true : undefined));
+    expect((await recall())?.model).toBe(embedder.model);
+  }, 30_000);
 });

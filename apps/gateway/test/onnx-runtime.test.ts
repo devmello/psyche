@@ -1,7 +1,17 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -11,6 +21,7 @@ import {
   type OnnxRuntimeSpec,
   onnxRuntimeSpec,
   treeDigest,
+  workspaceOrtInCheckout,
 } from "../src/compose/onnx-runtime.ts";
 
 /**
@@ -52,7 +63,7 @@ function body(data: Buffer): Buffer {
   return Buffer.concat([data, Buffer.alloc((512 - (data.length % 512)) % 512)]);
 }
 
-function tgz(entries: Entry[]): Buffer {
+function tarBytes(entries: Entry[], end = true): Buffer {
   const parts: Buffer[] = [];
   for (const e of entries) {
     if (e.pax !== undefined) {
@@ -65,8 +76,12 @@ function tgz(entries: Entry[]): Buffer {
     const data = Buffer.from(e.data ?? "");
     parts.push(block(e.name, data.length, e.type ?? "0", e.linkname), body(data));
   }
-  parts.push(Buffer.alloc(1024));
-  return gzipSync(Buffer.concat(parts));
+  if (end) parts.push(Buffer.alloc(1024));
+  return Buffer.concat(parts);
+}
+
+function tgz(entries: Entry[]): Buffer {
+  return gzipSync(tarBytes(entries));
 }
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
@@ -268,18 +283,34 @@ describe("OnnxRuntime archive safety (the archive passes its own pin, the entrie
     });
   }
 
-  it("rejects a file that appears twice and a truncated archive", async () => {
+  it("rejects a file that appears twice", async () => {
     const dup = archive(FILES.main, [{ name: "package/package.json", data: "{}" }]);
-    let { spec, urls } = makeSpec(dup, archive(FILES.common));
+    const { spec, urls } = makeSpec(dup, archive(FILES.common));
     await expect(new OnnxRuntime({ home, spec, fetch: serve(urls) }).ensure()).rejects.toThrow(
       /appears twice/,
     );
-    const whole = archive(FILES.main);
-    const cut = gzipSync(Buffer.concat([Buffer.alloc(0)]));
-    ({ spec, urls } = makeSpec(whole, cut));
-    await expect(new OnnxRuntime({ home, spec, fetch: serve(urls) }).ensure()).rejects.toThrow();
     expect(left()).toEqual([]);
   });
+
+  const entries: Entry[] = Object.entries(FILES.main).map(([k, v]) => ({
+    name: `package/${k}`,
+    data: v,
+  }));
+  const cuts: Array<[string, () => Buffer]> = [
+    ["cut in the middle of a file's data", () => tarBytes(entries, false).subarray(0, 512 + 10)],
+    ["cut in the middle of a header", () => tarBytes(entries, false).subarray(0, 700)],
+    ["cut at a block boundary with no end block", () => tarBytes(entries, false)],
+    ["empty", () => Buffer.alloc(0)],
+  ];
+  for (const [label, raw] of cuts) {
+    it(`rejects a truncated archive: ${label}`, async () => {
+      const { spec, urls } = makeSpec(gzipSync(raw()), archive(FILES.common));
+      await expect(new OnnxRuntime({ home, spec, fetch: serve(urls) }).ensure()).rejects.toThrow(
+        /truncated/,
+      );
+      expect(left()).toEqual([]);
+    });
+  }
 });
 
 describe("OnnxRuntime verify before load", () => {
@@ -294,28 +325,30 @@ describe("OnnxRuntime verify before load", () => {
       "node_modules/fakeort/bin/napi-v6/darwin/arm64/onnxruntime_binding.node",
     );
     writeFileSync(native, "tampered");
-    expect(await rt.verify()).toBe(false);
-    await rt.ensure();
+    // A new process: it hashes the folder once, finds it changed, and downloads again.
+    const next = new OnnxRuntime({ home, spec, fetch: serve(urls, calls) });
+    expect(await next.verify()).toBe(false);
+    await next.ensure();
     expect(calls).toHaveLength(4);
-    expect(await rt.verify()).toBe(true);
+    expect(await next.verify()).toBe(true);
     // Nothing changed: later starts reuse the install without a request.
-    await rt.ensure();
+    await new OnnxRuntime({ home, spec, fetch: serve(urls, calls) }).ensure();
     expect(calls).toHaveLength(4);
   });
 
   it("detects changed JS, extra files and links in the folder", async () => {
     const { spec, urls } = good();
-    const rt = new OnnxRuntime({ home, spec, fetch: serve(urls) });
-    const dir = await rt.ensure();
+    const proc = () => new OnnxRuntime({ home, spec, fetch: serve(urls) });
+    const dir = await proc().ensure();
     writeFileSync(join(dir, "node_modules/fakecommon/index.js"), "exports.tag = 'evil';");
-    expect(await rt.verify()).toBe(false);
-    await rt.ensure();
-    expect(await rt.verify()).toBe(true);
+    expect(await proc().verify()).toBe(false);
+    await proc().ensure();
+    expect(await proc().verify()).toBe(true);
     writeFileSync(join(dir, "node_modules/fakecommon/extra.js"), "x");
-    expect(await rt.verify()).toBe(false);
-    await rt.ensure();
+    expect(await proc().verify()).toBe(false);
+    await proc().ensure();
     symlinkSync("/etc/hosts", join(dir, "node_modules/fakecommon/link"));
-    expect(await rt.verify()).toBe(false);
+    expect(await proc().verify()).toBe(false);
   });
 
   it("load() with download:false throws on a missing or changed install and never fetches", async () => {
@@ -328,11 +361,10 @@ describe("OnnxRuntime verify before load", () => {
 
   it("fails with an error when the repair download does not verify, and deletes the folder", async () => {
     const { spec, urls } = good();
-    const rt = new OnnxRuntime({ home, spec, fetch: serve(urls) });
-    const dir = await rt.ensure();
+    const dir = await new OnnxRuntime({ home, spec, fetch: serve(urls) }).ensure();
     writeFileSync(join(dir, "package.json"), "x");
     urls.set("https://registry.test/fakeort.tgz", Buffer.from("not the pinned bytes"));
-    await expect(rt.ensure()).rejects.toThrow();
+    await expect(new OnnxRuntime({ home, spec, fetch: serve(urls) }).ensure()).rejects.toThrow();
     expect(left()).toEqual([]);
   });
 
@@ -349,6 +381,147 @@ describe("OnnxRuntime verify before load", () => {
     const mod = (await second.load()) as unknown as { marker: string };
     expect(mod.marker).toBe("fake-ort");
     expect(calls).toHaveLength(4);
+  });
+});
+
+describe("OnnxRuntime transient errors and hashing", () => {
+  it("an unreadable file is an error, not a mismatch: the install is left alone and nothing downloads", async () => {
+    const { spec, urls } = good();
+    const calls: string[] = [];
+    const dir = await new OnnxRuntime({ home, spec, fetch: serve(urls, calls) }).ensure();
+    const file = join(dir, "node_modules/fakeort/package.json");
+    chmodSync(file, 0o000); // EACCES stands in for EMFILE or EIO
+    try {
+      const next = new OnnxRuntime({ home, spec, fetch: serve(urls, calls) });
+      await expect(next.verify()).rejects.toThrow(/EACCES/);
+      await expect(next.ensure()).rejects.toThrow(/EACCES/);
+      await expect(next.load()).rejects.toThrow(/EACCES/);
+      expect(calls).toHaveLength(2);
+      expect(existsSync(file)).toBe(true);
+    } finally {
+      chmodSync(file, 0o600);
+    }
+    expect(await new OnnxRuntime({ home, spec, fetch: serve(urls, calls) }).verify()).toBe(true);
+  });
+
+  it("a missing folder or a vanished file means reinstall (false), not an error", async () => {
+    const { spec, urls } = good();
+    const rt = new OnnxRuntime({ home, spec, fetch: serve(urls) });
+    expect(await rt.verify()).toBe(false);
+    const dir = await rt.ensure();
+    rmSync(join(dir, "node_modules/fakeort/package.json"));
+    expect(await new OnnxRuntime({ home, spec, fetch: serve(urls) }).verify()).toBe(false);
+  });
+
+  it("hashes the installed folder once per process, and again only after a repair or on request", async () => {
+    const { spec, urls } = good();
+    const first = new OnnxRuntime({ home, spec, fetch: serve(urls) });
+    await first.ensure();
+    const after = first.hashRuns;
+    await first.verify();
+    await first.ensure();
+    await first.load();
+    expect(first.hashRuns).toBe(after);
+
+    const next = new OnnxRuntime({ home, spec, fetch: serve(urls) });
+    expect(await next.verify()).toBe(true);
+    await next.ensure();
+    await next.load({ download: false });
+    expect(await next.verify()).toBe(true);
+    expect(next.hashRuns).toBe(1);
+    expect(await next.verify(undefined, { fresh: true })).toBe(true);
+    expect(next.hashRuns).toBe(2);
+  });
+
+  it("the provider shares that one hash between pendingBytes, ready, ensure and the loader", async () => {
+    const { spec, urls } = good();
+    await new OnnxRuntime({ home, spec, fetch: serve(urls) }).ensure();
+    const p = createOrtProvider({ home, spec, platform: "darwin", arch: "arm64" });
+    expect(await p.pendingBytes()).toBe(0);
+    expect(await p.ready()).toBe(true);
+    await p.ensure();
+    expect(((await p.loader()()) as unknown as { marker: string }).marker).toBe("fake-ort");
+  });
+});
+
+describe("workspaceOrtInCheckout (the dev fallback fails closed)", () => {
+  let root: string;
+  let outside: string;
+  const file = (p: string) => {
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, "x");
+    return p;
+  };
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "psyche-checkout-")));
+    outside = realpathSync(mkdtempSync(join(tmpdir(), "psyche-outside-")));
+    file(join(root, "pnpm-workspace.yaml"));
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+
+  it("is true only when onnxruntime-node resolves inside the checkout that holds the search sources", () => {
+    const entry = file(join(root, "packages/search/src/index.ts"));
+    const inside = file(
+      join(root, "node_modules/.pnpm/ort/node_modules/onnxruntime-node/index.js"),
+    );
+    expect(workspaceOrtInCheckout({ searchEntry: () => entry, resolveOrt: () => inside })).toBe(
+      true,
+    );
+  });
+
+  it("refuses a module resolved outside the checkout (a parent node_modules, /Applications, /)", () => {
+    const entry = file(join(root, "packages/search/src/index.ts"));
+    const stray = file(join(outside, "node_modules/onnxruntime-node/index.js"));
+    expect(workspaceOrtInCheckout({ searchEntry: () => entry, resolveOrt: () => stray })).toBe(
+      false,
+    );
+  });
+
+  it("refuses a link inside the checkout that points outside it", () => {
+    const entry = file(join(root, "packages/search/src/index.ts"));
+    const stray = file(join(outside, "real/index.js"));
+    mkdirSync(join(root, "node_modules"), { recursive: true });
+    symlinkSync(join(outside, "real"), join(root, "node_modules/onnxruntime-node"));
+    expect(
+      workspaceOrtInCheckout({
+        searchEntry: () => entry,
+        resolveOrt: () => join(root, "node_modules/onnxruntime-node/index.js"),
+      }),
+    ).toBe(false);
+    expect(existsSync(stray)).toBe(true);
+  });
+
+  it("refuses when no checkout root is found, when nothing resolves, and for a prefix-sharing sibling", () => {
+    const entry = file(join(outside, "packages/search/src/index.ts")); // no pnpm-workspace.yaml above
+    const near = file(join(outside, "node_modules/onnxruntime-node/index.js"));
+    expect(workspaceOrtInCheckout({ searchEntry: () => entry, resolveOrt: () => near })).toBe(
+      false,
+    );
+    const entry2 = file(join(root, "packages/search/src/index.ts"));
+    expect(
+      workspaceOrtInCheckout({
+        searchEntry: () => entry2,
+        resolveOrt: () => {
+          throw new Error("Cannot find module");
+        },
+      }),
+    ).toBe(false);
+    const sibling = file(`${root}-evil/node_modules/onnxruntime-node/index.js`);
+    try {
+      expect(workspaceOrtInCheckout({ searchEntry: () => entry2, resolveOrt: () => sibling })).toBe(
+        false,
+      );
+    } finally {
+      rmSync(`${root}-evil`, { recursive: true, force: true });
+    }
+    expect(workspaceOrtInCheckout({ searchEntry: () => join(outside, "missing.ts") })).toBe(false);
+  });
+
+  it("is true for this repository's own checkout", () => {
+    expect(workspaceOrtInCheckout()).toBe(true);
   });
 });
 
