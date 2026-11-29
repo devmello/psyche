@@ -131,16 +131,20 @@ export type MemoryRecallMode = Static<typeof MemoryRecallMode>;
  * How memory recall works now (`memory.status.recall`). With `mode: embeddings` the Markdown
  * files stay the source of truth and an index of their chunks gives each turn the most relevant
  * memories. `state`: `off` (Markdown only), `semantic` (meaning and words), `text_only` (the
- * embedding model is not available, `fallback` says why: recall matches words only).
+ * embedding model is not available, `fallback` says why: recall matches words only;
+ * `runtime_missing` while the built-in model's runtime downloads).
  */
 export const MemoryRecallStatus = Type.Object(
   {
     mode: MemoryRecallMode,
     state: StringEnum(["off", "semantic", "text_only"], { $id: "MemoryRecallState" }),
     fallback: Type.Optional(
-      StringEnum(["model_missing", "no_embedding_model", "cloud_not_allowed", "error"], {
-        $id: "MemoryRecallFallback",
-      }),
+      StringEnum(
+        ["model_missing", "runtime_missing", "no_embedding_model", "cloud_not_allowed", "error"],
+        {
+          $id: "MemoryRecallFallback",
+        },
+      ),
     ),
     model: Type.Optional(
       Type.String({ description: "Vector space, e.g. builtin/multilingual-e5-small" }),

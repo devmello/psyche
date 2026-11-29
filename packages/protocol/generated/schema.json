@@ -32868,6 +32868,7 @@
     "MemoryRecallFallback": {
       "enum": [
         "model_missing",
+        "runtime_missing",
         "no_embedding_model",
         "cloud_not_allowed",
         "error"

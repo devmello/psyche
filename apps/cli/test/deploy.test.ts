@@ -1294,6 +1294,63 @@ describe("deploy/scripts/build-psyched.mjs server subset", () => {
   });
 });
 
+describe("deploy/scripts/build-psyched.mjs onnxruntime is downloaded, not shipped (macOS)", () => {
+  /** A Gateway that lazily imports onnxruntime-node, which pulls onnxruntime-common. */
+  function withOnnx(): string {
+    const app = mkdtempSync(join(tmpdir(), "psyche-onnx-"));
+    const file = (p: string, text: string) => {
+      mkdirSync(dirname(join(app, p)), { recursive: true });
+      writeFileSync(join(app, p), text);
+    };
+    file("apps/gateway/package.json", JSON.stringify({ name: "@psyche/gateway" }));
+    file("apps/gateway/src/main.ts", 'const o = () => import("onnxruntime-node");\n');
+    file("apps/cli/package.json", JSON.stringify({ name: "@psyche/cli" }));
+    const store = "node_modules/.pnpm";
+    for (const id of [
+      "onnxruntime-node@1/node_modules/onnxruntime-node",
+      "onnxruntime-common@1/node_modules/onnxruntime-common",
+    ])
+      file(`${store}/${id}/package.json`, "{}");
+    mkdirSync(join(app, "apps/gateway/node_modules"), { recursive: true });
+    symlinkSync(
+      "../../../node_modules/.pnpm/onnxruntime-node@1/node_modules/onnxruntime-node",
+      join(app, "apps/gateway/node_modules/onnxruntime-node"),
+    );
+    symlinkSync(
+      "../../onnxruntime-common@1/node_modules/onnxruntime-common",
+      join(app, `${store}/onnxruntime-node@1/node_modules/onnxruntime-common`),
+    );
+    return app;
+  }
+
+  it("keeps onnxruntime for Linux and Windows bundles and drops it, with its common package, for macOS", async () => {
+    const { pruneToServerSubset, checkImports, DROP_PACKAGES, RUNTIME_DOWNLOADS } = await import(
+      resolve(deploy, "scripts/build-psyched.mjs")
+    );
+    expect(RUNTIME_DOWNLOADS).toEqual(["onnxruntime-node", "onnxruntime-common"]);
+    const kept = withOnnx();
+    const dropped = withOnnx();
+    try {
+      pruneToServerSubset(kept);
+      expect(readdirSync(join(kept, "node_modules/.pnpm")).sort()).toEqual([
+        "onnxruntime-common@1",
+        "onnxruntime-node@1",
+      ]);
+      pruneToServerSubset(dropped, { drop: [...DROP_PACKAGES, ...RUNTIME_DOWNLOADS] });
+      expect(readdirSync(join(dropped, "node_modules/.pnpm"))).toEqual([]);
+      expect(existsSync(join(dropped, "apps/gateway/node_modules/onnxruntime-node"))).toBe(false);
+      // The Gateway's lazy import is on purpose: a macOS bundle is allowed to lack it.
+      expect(checkImports(dropped, undefined, [...DROP_PACKAGES, ...RUNTIME_DOWNLOADS])).toEqual(
+        [],
+      );
+      expect(checkImports(dropped)).toEqual(["apps/gateway/src/main.ts: onnxruntime-node"]);
+    } finally {
+      rmSync(kept, { recursive: true, force: true });
+      rmSync(dropped, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("deploy/scripts/release-notes.mjs", () => {
   it("leads with the curated notes for the tag's minor version, without dependency bumps", () => {
     const root = mkdtempSync(join(tmpdir(), "psyche-notes-"));

@@ -260,3 +260,16 @@ checking the header against `ElectronAsarIntegrity` and each file against its SH
 keeps its own `apps/web/dist` (standalone Gateways, Docker). So the 208 MiB `psychedMB` limit checked
 by that script counts the web client once more than the packaged app does; `release.yml` checks the
 packaged `Resources/psyched` after the drop. No further saving is left here, and RAM is unchanged.
+
+## 2026-11-29: onnxruntime-node is downloaded, not shipped (macOS)
+
+The owner decided that `onnxruntime-node` (42.9 MiB of the 209.3 MiB `psyched` measured on 2026-11-19)
+no longer ships in the macOS bundle. The Gateway downloads it the first time built-in semantic
+search is turned on (`apps/gateway/src/compose/onnx-runtime.ts`): the two npm tarballs
+(`onnxruntime-node` 110 MiB and `onnxruntime-common` 70 KiB; the first holds every platform, so
+the download is larger than the 44 MiB that stay on disk) by pinned URL, SHA-256 and size, unpacked
+by an allow-list into `$PSYCHE_HOME/runtimes/onnxruntime-node-1.31.1/` and re-hashed against
+committed constants before the first load in each process. `build-psyched.mjs` drops both packages
+from a darwin bundle (`RUNTIME_DOWNLOADS`) and the smoke check asserts they are absent. Linux and
+Windows bundles still ship it. `psychedMB` 250 to 180 and `appMB` 530 to 490: computed from the
+2026-11-19 measurement, not from a fresh bundle build.

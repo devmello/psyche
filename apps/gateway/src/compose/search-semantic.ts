@@ -10,6 +10,7 @@ import {
   type SemanticProgress,
 } from "@psyche/search";
 import { ModelManager } from "@psyche/speech";
+import { type OrtProvider, ortProviderFor } from "./onnx-runtime.ts";
 
 /**
  * Semantic search on the Gateway (docs/design/search-2026.md §3, S3): reads the owner's settings,
@@ -68,10 +69,11 @@ export interface SemanticEngines {
     | { blocked: "no_embedding_model" | "cloud_not_allowed" };
 }
 
-/** The real engines: ModelManager downloads, onnxruntime-node runs. */
+/** The real engines: ModelManager downloads, onnxruntime-node (downloaded on first enable) runs. */
 export function defaultSemanticEngines(
   home: string,
   router: SemanticEngines["router"],
+  ort: OrtProvider = ortProviderFor(home),
 ): SemanticEngines {
   return {
     async builtin(spec, onDownload, signal) {
@@ -88,8 +90,17 @@ export function defaultSemanticEngines(
           license: spec.license,
         })),
       });
-      const total = files.reduce((n, f) => n + f.sizeBytes, 0);
-      let before = 0;
+      // One progress for everything this enable downloads: the runtime (when the app does not have
+      // it yet) first, then the model files.
+      const runtimeBytes = await ort.pendingBytes();
+      const total = runtimeBytes + files.reduce((n, f) => n + f.sizeBytes, 0);
+      if (runtimeBytes > 0) {
+        await ort.ensure({
+          signal,
+          onProgress: (received) => onDownload(received, total),
+        });
+      }
+      let before = runtimeBytes;
       const paths: string[] = [];
       for (const f of files) {
         const offset = before;
@@ -103,7 +114,7 @@ export function defaultSemanticEngines(
       }
       onDownload(total, total);
       const [modelPath, tokenizerPath] = paths as [string, string];
-      return createOnnxEmbedder({ spec, modelPath, tokenizerPath });
+      return createOnnxEmbedder({ spec, modelPath, tokenizerPath, loadRuntime: ort.loader() });
     },
     router,
   };
