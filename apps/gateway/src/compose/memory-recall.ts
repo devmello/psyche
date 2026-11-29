@@ -20,6 +20,7 @@ import {
   type SearchEmbedder,
 } from "@psyche/search";
 import { ModelManager } from "@psyche/speech";
+import { ortProviderFor } from "./onnx-runtime.ts";
 import { type SemanticEngines, semanticConfig } from "./search-semantic.ts";
 
 /**
@@ -80,6 +81,9 @@ export function defaultLocalLoader(home: string): LocalEmbedderLoader {
       })),
     });
     for (const f of files) if (!(await manager.has(f.file))) return undefined;
+    // The runtime is downloaded by turning semantic search on, never here.
+    const ort = ortProviderFor(home);
+    if (!(await ort.ready())) return undefined;
     return {
       model: `builtin/${spec.id}`,
       floor: spec.floor,
@@ -88,6 +92,7 @@ export function defaultLocalLoader(home: string): LocalEmbedderLoader {
           spec,
           modelPath: manager.path(spec.model.file),
           tokenizerPath: manager.path(spec.tokenizer.file),
+          loadRuntime: ort.loader({ download: false }),
         }),
     };
   };

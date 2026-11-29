@@ -5,7 +5,8 @@ import type { SearchEmbedder } from "./semantic.ts";
  * The built-in on-device embedder (docs/design/search-2026.md §3): a small ONNX sentence-embedding
  * model run on the CPU by `onnxruntime-node` (its inference runs off the JS thread), tokenized by
  * `@huggingface/tokenizers` (pure JS). Both load lazily, only when the owner turns semantic search
- * on, so nothing native loads otherwise. Model files come from the catalog below, pinned to a
+ * on, so nothing native loads otherwise. On macOS the packaged app does not contain onnxruntime-node:
+ * the Gateway downloads and verifies it on first enable (`apps/gateway/src/compose/onnx-runtime.ts`). Model files come from the catalog below, pinned to a
  * Hugging Face revision and SHA-256, and download on first enable (the Gateway's ModelManager).
  */
 
@@ -102,9 +103,17 @@ export interface OnnxEmbedderOptions {
   threads?: number;
   /** Texts per inference call (default 8). */
   batchSize?: number;
+  /**
+   * Where the runtime comes from. The packaged Gateway passes the loader of the verified,
+   * downloaded copy; the default is the workspace's `onnxruntime-node` (a checkout, tests).
+   */
+  loadRuntime?: () => Promise<OrtModule>;
 }
 
-type OrtModule = typeof import("onnxruntime-node");
+/** The `onnxruntime-node` the workspace installed (not in a packaged psyched on macOS). */
+export const importWorkspaceOrt = (): Promise<OrtModule> => import("onnxruntime-node");
+
+export type OrtModule = typeof import("onnxruntime-node");
 type Session = Awaited<ReturnType<OrtModule["InferenceSession"]["create"]>>;
 
 /** Loads the model and tokenizer; throws when the runtime cannot load on this machine. */
@@ -112,7 +121,7 @@ export async function createOnnxEmbedder(
   options: OnnxEmbedderOptions,
 ): Promise<SearchEmbedder & { release(): Promise<void> }> {
   const { spec } = options;
-  const ort: OrtModule = await import("onnxruntime-node");
+  const ort: OrtModule = await (options.loadRuntime ?? importWorkspaceOrt)();
   const { Tokenizer } = await import("@huggingface/tokenizers");
   const tokenizer = new Tokenizer(
     JSON.parse(await readFile(options.tokenizerPath, "utf8")),

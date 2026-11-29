@@ -48,7 +48,7 @@ import { builtinModules } from "node:module";
 import { homedir, arch as hostArch, platform, tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { bundleGateway, discardSources } from "./bundle-gateway.mjs";
+import { bundleGateway, discardSources, EXTERNAL } from "./bundle-gateway.mjs";
 import { findPins } from "./node-pins.mjs";
 import {
   depNames,
@@ -136,11 +136,22 @@ export const SERVER_SUBSETS = {
 /**
  * Packages psyched never loads at run time. `@napi-rs/canvas` is pdf.js's optional renderer (text
  * extraction never renders). `adm-zip` and `global-agent` are onnxruntime-node's install-script
- * dependencies (script/install.js unpacks the binary; dist/ never requires them). `node-addon-api`
+ * dependencies (script/install.js unpacks the binary; dist/ never requires them; Linux and Windows
+ * bundles still ship onnxruntime-node). `node-addon-api`
  * is the C++ header package better-sqlite3 and node-pty compile against; both ship prebuilt
  * addons, so nothing loads it. Dropping one stops the pnpm walk at its edge (prunePnpmStore).
  */
 export const DROP_PACKAGES = ["@napi-rs/canvas", "adm-zip", "global-agent", "node-addon-api"];
+
+/**
+ * Not shipped in the macOS bundle: the Gateway downloads, verifies and loads them the first time
+ * the owner turns built-in semantic search on (apps/gateway/src/compose/onnx-runtime.ts). That is
+ * 43 MB of the installed psyched. They stay external for esbuild (a dynamic import of
+ * `onnxruntime-node` in packages/search is the checkout's fallback and is never reached in a
+ * packaged build) but no store entry, link or file of them is kept. Linux and Windows bundles
+ * still ship them.
+ */
+export const RUNTIME_DOWNLOADS = ["onnxruntime-node", "onnxruntime-common"];
 
 /** Files in node_modules the runtime never reads. */
 const DEAD_FILE = /\.(map|d\.ts|d\.mts|d\.cts)$/;
@@ -215,8 +226,9 @@ const PLATFORM_DIRS = new Set(["darwin", "linux", "win32", "android", "freebsd",
 /**
  * Packages ship prebuilt addons for every platform (`prebuilds/linux-x64.node`, …). Keep only
  * this bundle's `<platform>-<arch>` (darwin unless given): the rest is dead weight that would also
- * have to be signed. onnxruntime-node (on-device search embeddings) lays them out as
- * `bin/napi-v6/<platform>/<arch>/` (~300 MB for all of them): only `<platform>/<arch>` stays.
+ * have to be signed. onnxruntime-node (on-device search embeddings; Linux and Windows bundles only,
+ * macOS downloads it on first use) lays them out as `bin/napi-v6/<platform>/<arch>/` (~300 MB for
+ * all of them): only `<platform>/<arch>` stays.
  */
 export function pruneForeignPrebuilds(appDir, arch, plat = "darwin") {
   let removed = 0;
@@ -558,6 +570,8 @@ function smokeBundle(bundle, home) {
  */
 function smokeNative(bundle, home) {
   const app = join(bundle, "app");
+  // macOS bundles download onnxruntime on first use; Linux and Windows bundles ship it.
+  const shipsOnnx = platform() !== "darwin";
   const script = `
     import { createRequire } from "node:module";
     const need = createRequire(${JSON.stringify(join(app, "apps", "gateway", "dist", "main.mjs"))});
@@ -570,7 +584,16 @@ function smokeNative(bundle, home) {
     vault.pragma("key='smoke'");
     vault.prepare("create table t (a)").run();
     if (typeof need("playwright-core").chromium.launch !== "function") throw new Error("playwright-core");
-    if (typeof need("onnxruntime-node").InferenceSession !== "function") throw new Error("onnxruntime-node");
+    if (${JSON.stringify(shipsOnnx)}) {
+      if (typeof need("onnxruntime-node").InferenceSession !== "function") throw new Error("onnxruntime-node");
+    } else {
+      // Downloaded on first enable of semantic search, never part of the app: it must not be here.
+      for (const name of ["onnxruntime-node", "onnxruntime-common"]) {
+        let found = true;
+        try { need(name); } catch (e) { found = e?.code !== "MODULE_NOT_FOUND"; if (found) throw e; }
+        if (found) throw new Error(name + " is in the bundle");
+      }
+    }
     process.stdout.write(JSON.stringify({ sqlite: db.prepare("select sqlite_version() v").get().v, vec: db.prepare("select vec_version() v").get().v }));
   `;
   const out = execFileSync(
@@ -591,7 +614,7 @@ function smokeNative(bundle, home) {
   );
   const v = JSON.parse(out);
   process.stdout.write(
-    `smoke: external packages load (sqlite ${v.sqlite}, sqlite-vec ${v.vec}, sqlcipher, playwright-core, onnxruntime)\n`,
+    `smoke: external packages load (sqlite ${v.sqlite}, sqlite-vec ${v.vec}, sqlcipher, playwright-core, ${shipsOnnx ? "onnxruntime" : "no onnxruntime (downloaded on first use)"})\n`,
   );
 }
 
@@ -785,17 +808,20 @@ async function main(argv) {
   // 4. Drop what the runtime never reads.
   for (const p of PRUNE) rmSync(join(app, p), { recursive: true, force: true });
   rmSync(join(app, "node_modules/.cache"), { recursive: true, force: true });
-  const cut = pruneToServerSubset(app);
+  const notShipped = plat === "darwin" ? RUNTIME_DOWNLOADS : [];
+  const cut = pruneToServerSubset(app, { drop: [...DROP_PACKAGES, ...notShipped] });
   process.stdout.write(
     `pruned ${cut.workspaces} workspace package(s), ${cut.packages} unreachable package(s), ${cut.files} map/declaration file(s), ${cut.links} dangling link(s)\n`,
   );
   const shippedSkills = checkShippedSkills(app);
   process.stdout.write(`bundled skills: ${shippedSkills.join(", ")}\n`);
-  const missing = checkImports(app);
+  const missing = checkImports(app, SERVER_SUBSETS, [...DROP_PACKAGES, ...notShipped]);
   if (missing.length) throw new Error(`imports that no longer resolve:\n${missing.join("\n")}`);
 
   const bundles = await bundleGateway(app, { root: ROOT });
-  const dropped = discardSources(app);
+  const dropped = discardSources(app, {
+    external: EXTERNAL.filter((name) => !notShipped.includes(name)),
+  });
   const sizes = Object.entries(bundles)
     .map(([f, n]) => `${f} ${(n / 1e6).toFixed(1)} MB`)
     .join(", ");

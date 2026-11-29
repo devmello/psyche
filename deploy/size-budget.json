@@ -1,8 +1,8 @@
 {
-  "psychedMB": 250,
+  "psychedMB": 180,
   "psychedWin32MB": 240,
   "psychedLinuxMB": 250,
-  "appMB": 530,
+  "appMB": 490,
   "dmgMB": 150,
   "gatewayIdleFootprintMB": 97,
   "gatewayIdleHeapMB": 30,
