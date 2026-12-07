@@ -43,7 +43,7 @@
     "@psyche/protocol": "workspace:*",
     "@sinclair/typebox": "0.34.52",
     "ulid": "3.0.2",
-    "ws": "8.23.0"
+    "ws": "8.23.1"
   },
   "peerDependencies": {
     "vitest": "^5.0.0"
