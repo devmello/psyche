@@ -58,6 +58,6 @@
     "@sinclair/typebox": "0.34.52"
   },
   "devDependencies": {
-    "quicktype-core": "26.0.0"
+    "quicktype-core": "26.1.0"
   }
 }
