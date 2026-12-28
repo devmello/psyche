@@ -17,7 +17,7 @@
     "eval": "tsx eval/run.ts"
   },
   "dependencies": {
-    "@huggingface/tokenizers": "0.2.0",
+    "@huggingface/tokenizers": "0.3.0",
     "@psyche/connectors": "workspace:*",
     "@psyche/db": "workspace:*",
     "@psyche/protocol": "workspace:*",
